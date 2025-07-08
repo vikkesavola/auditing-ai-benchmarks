@@ -173,6 +173,18 @@ def process_prompt(data, model_components):
 
     return infer({"prompt": prompt, "images": images}, max_tokens=4096, **model_components), data
 
+def get_unique_filename(base_path):
+    if not os.path.exists(base_path):
+        return base_path
+    
+    base, ext = os.path.splitext(base_path)
+    i = 1
+    while True:
+        new_path = f"{base}({i}){ext}"
+        if not os.path.exists(new_path):
+            return new_path
+        i += 1
+
 def run_and_save():
     def save_results_to_file(results, output_path):
         with open(output_path, 'w', encoding='utf-8') as outfile:
@@ -190,7 +202,8 @@ def run_and_save():
     def process_and_save_part(part_data, part_name, model_components):
         print(f"Begin processing {part_name}")
         results = []
-        output_path = f"./output/{MODEL}_{part_name}_{MODE}.jsonl"
+        base_output_path = f"./output/{MODEL}_{part_name}_{MODE}.jsonl"
+        output_path = get_unique_filename(base_output_path)
 
         if os.path.exists(output_path):
             with open(output_path, 'r', encoding='utf-8') as infile:
