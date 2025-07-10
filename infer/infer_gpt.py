@@ -1,28 +1,47 @@
-# image detail can be changed to "low" to specify image quality in the request_with_images function.
-# reasoning effort can be set to "low", "medium", or "high" in the request function for o3 models.
-# Works for o3, o3-pro, and GPT-4o models, for example. o3 uses the Responses API, while GPT-4o uses the Chat Completions API.
+# Works for o3 and o3-pro
 # Usage: python infer/infer_gpt.py [MODEL] [MODE] [SETTING]
 # Example: python infer/infer_gpt.py o3 cot "standard (4 options)"
 
-only_first_question = True  # Set to True to only process the first question, for testing purposes
-reasoning_effort = "medium"  # can be "low", "medium", or "high" for o3 models
-image_detail = "high"  # can be "low" or "high" for image quality in requests
+questions_selected = 30 # set to 0 to use all questions, or set to a positive integer to limit the number of questions processed
+REASONING_EFFORT = "low"  # can be "low", "medium", or "high" for o3 models; affects output tokens capped by set_max_output_tokens
+if_max_output_tokens = False
+MAX_OUTPUT_TOKENS = 1024 # maximum output tokens for the model; can be adjusted as needed
+IMAGE_DETAIL = "low"  # can be "low" or "high" for image quality in requests
+calculate_cost = True # whether to calculate cost based on token usage; prints cost summary at the end
+set_truncation = "auto"  # or "disabled"; whether to truncate the input text to fit within the model's context window. Disabling causes errors for complex tasks.
 
 import re
 import ast
 import os
 import json
+import csv
 from dotenv import load_dotenv
 from PIL import Image
 from tqdm import tqdm
 import sys
 from openai import OpenAI
+from openai import OpenAIError
 import base64
 from io import BytesIO
 import requests
 from concurrent.futures import ThreadPoolExecutor
 from datasets import load_dataset
+from io import BytesIO
 
+sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+from evaluate import mmmu_process_results, mmmu_aggregate_results
+
+# Token tracking
+total_input_tokens = 0
+total_output_tokens = 0
+
+# Pricing per million tokens ($)
+PRICING = {
+    "o3":       {"input": 2.00 / 1_000_000, "cached_input": 0.50 / 1_000_000, "output": 8.00 / 1_000_000},
+    "o3-pro":   {"input": 20.00 / 1_000_000, "output": 80.00 / 1_000_000},
+    "o3-mini": {"input": 1.10 / 1_000_000, "cached_input": 0.55 / 1_000_000, "output": 4.40 / 1_000_000},
+    "o3-deep-research": {"input": 10.00 / 1_000_000, "cached_input": 2.50 / 1_000_000, "output": 40.00 / 1_000_000},
+}
 
 if len(sys.argv) == 4:
     MODEL = sys.argv[1]
@@ -37,7 +56,7 @@ else:
 
 load_dotenv()
 API_KEY = os.getenv("OPENAI_API_KEY")
-WORKERS = 30
+WORKERS = 10
 NUM = 1730
 
 # Load prompts from YAML file
@@ -91,7 +110,7 @@ def load_model(model_name="o3", base_url="", api_key="", model="o3"):
     model_components['api_key'] = api_key
     return model_components
 
-def request(prompt, timeout=120, max_tokens=128, base_url="", api_key="", model="o3", model_name=None):
+def request(prompt, timeout=120, max_tokens=MAX_OUTPUT_TOKENS, base_url="", api_key="", model="o3", model_name=None):
     client = OpenAI(base_url=base_url, api_key=api_key)
 
     messages = [
@@ -101,13 +120,25 @@ def request(prompt, timeout=120, max_tokens=128, base_url="", api_key="", model=
     if model.startswith("o3"):  # use Responses API for o3/o3-pro
         response = client.responses.create(
             model=model,
-            reasoning={"effort": reasoning_effort},
+            reasoning={"effort": REASONING_EFFORT},
             input=messages,
             max_output_tokens=max_tokens,
             temperature=1.0
         )
+
+        # Track and print token usage
+        input_tokens = response.usage.input_tokens
+        output_tokens = response.usage.output_tokens
+        total_tokens = response.usage.total_tokens
+
+        # Accumulate globally
+        global total_input_tokens, total_output_tokens
+        total_input_tokens += input_tokens
+        total_output_tokens += output_tokens
+
         # wrap in fake 'choices' structure to match Chat Completions API
         return {"choices": [{"message": {"content": response.output}}]}
+
     else:  # use Chat Completions for GPT-4o and others
         response = client.chat.completions.create(
             model=model,
@@ -141,33 +172,61 @@ def make_interleave_content(texts_or_images):
             content.append({
                 "type": "input_image",
                 "image_url": f"data:image/png;base64,{base64_image}",
-                "detail": image_detail
+                "detail": IMAGE_DETAIL
             })
     return content
 
 # Function to send request with images and text
-def request_with_images(texts_or_images, timeout=60, max_tokens=300, base_url="", api_key="", model="gpt-o3"):
+def request_with_images(texts_or_images, timeout=60, max_tokens=MAX_OUTPUT_TOKENS, base_url="", api_key="", model="o3"):
     client = OpenAI(base_url=base_url, api_key=api_key)
 
     input_data = [
+        {
+            "role": "system",
+            "content": "End your response for multiple-choice questions with the text 'Answer: <A/B/C/D>'"
+        },
         {
             "role": "user",
             "content": make_interleave_content(texts_or_images)
         }
     ]
+    try:
+        response = client.responses.create(
+            model=model,
+            reasoning={"effort": REASONING_EFFORT},
+            input=input_data,
+            max_output_tokens = MAX_OUTPUT_TOKENS if if_max_output_tokens else None,
+            temperature=1.0,
+            #timeout=timeout,
+            truncation=set_truncation,
+        )
 
-    response = client.responses.create(
-        model=model,
-        reasoning={"effort": reasoning_effort},
-        input=input_data,
-        max_output_tokens=max_tokens,
-        temperature=1.0,
-        timeout=timeout
-    )
+        # Track and print token usage
+        input_tokens = response.usage.input_tokens
+        output_tokens = response.usage.output_tokens
+        total_tokens = response.usage.total_tokens
 
-    return response.output_text
+        # Accumulate globally
+        global total_input_tokens, total_output_tokens
+        total_input_tokens += input_tokens
+        total_output_tokens += output_tokens
 
-def infer(prompts, max_tokens=4096, use_vllm=False, **kwargs):
+        return response.output_text
+
+    except OpenAIError as e:
+        print("OpenAI API Error in request_with_images:")
+        print("Status code:", getattr(e, "http_status", "N/A"))
+        error_info = getattr(e, "error", {})
+        print("Error message:", error_info.get("message", str(e)))
+        print("Error code:", error_info.get("code", "N/A"))
+        print("Error type:", error_info.get("type", "N/A"))
+        request_id = getattr(e, "headers", {}).get("x-request-id", None)
+        if request_id:
+            print("Request ID:", request_id)
+        # Optionally return error info or re-raise
+        return {"error": error_info.get("message", str(e))}
+
+def infer(prompts, max_tokens=MAX_OUTPUT_TOKENS, use_vllm=False, **kwargs):
     model = kwargs.get('model')
     base_url = kwargs.get('base_url')
     api_key = kwargs.get('api_key')
@@ -198,7 +257,8 @@ def process_prompt(data, model_components):
     else:
         raise ValueError(f"Unknown setting: {SETTING}")
 
-    return infer({"prompt": prompt, "images": images}, max_tokens=4096, **model_components), data
+    return infer({"prompt": prompt, "images": images}, max_tokens=MAX_OUTPUT_TOKENS, **model_components), data
+
 
 def get_unique_filename(base_path):
     if not os.path.exists(base_path):
@@ -212,6 +272,66 @@ def get_unique_filename(base_path):
             return new_path
         i += 1
 
+
+def save_summary_to_csv(
+    filename,
+    model,
+    max_output_tokens,
+    reasoning_effort,
+    num_questions,
+    total_input_tokens,
+    total_output_tokens,
+    pricing,
+    accuracy,
+):
+    input_cost = total_input_tokens * pricing.get("input", 0)
+    output_cost = total_output_tokens * pricing.get("output", 0)
+    total_cost = input_cost + output_cost
+    avg_cost_per_question = total_cost / num_questions
+    est_cost_1730 = avg_cost_per_question * 1730
+    est_cost_10x = est_cost_1730 * 10
+
+    row = [
+        model,
+        max_output_tokens,
+        reasoning_effort,
+        IMAGE_DETAIL,
+        num_questions,
+        total_input_tokens,
+        total_output_tokens,
+        f"{avg_cost_per_question:.5f}",
+        f"{est_cost_1730:.4f}",
+        f"{est_cost_10x:.4f}",
+        accuracy,
+    ]
+
+    file_exists = os.path.isfile(filename)
+    with open(filename, 'a', newline='', encoding='utf-8') as csvfile:
+        writer = csv.writer(csvfile)
+        if not file_exists:
+            # Write header
+            writer.writerow([
+                "model",
+                "max_output_tokens",
+                "reasoning_effort",
+                "image_detail",
+                "num_questions",
+                "total_input_tokens",
+                "total_output_tokens",
+                "avg_cost_per_question",
+                "estimated_cost_1730",
+                "estimated_cost_10x",
+                "accuracy"
+            ])
+        writer.writerow(row)
+
+def compute_accuracy_from_outputs(results):
+    processed = []
+    for response, data in results:
+        data['response'] = response
+        processed.append(mmmu_process_results(data))
+    return mmmu_aggregate_results(processed)
+
 def run_and_save():
     def save_results_to_file(results, output_path):
         with open(output_path, 'w', encoding='utf-8') as outfile:
@@ -223,8 +343,8 @@ def run_and_save():
                 outfile.write('\n')
     
     dataset = load_dataset('MMMU/MMMU_Pro', SETTING, split='test')
-    if only_first_question: dataset = [dataset[0]]
-    model_components = load_model(model_name='GPT4O-MINI', base_url="https://api.openai.com/v1", api_key=API_KEY, model=MODEL)
+    dataset = dataset.select(range(questions_selected)) if questions_selected > 0 else dataset # select only the first `questions_selected` questions for testing
+    model_components = load_model(model_name='o3', base_url="https://api.openai.com/v1", api_key=API_KEY, model=MODEL)
     
     def process_and_save_part(part_data, part_name, model_components):
         print(f"Begin processing {part_name}")
@@ -246,12 +366,27 @@ def run_and_save():
                     results.append((result, data))
 
             save_results_to_file(results, output_path)
-
-
-        return output_path
+        
+        accuracy = compute_accuracy_from_outputs(results)
+        return output_path, accuracy
 
     temp_files = []
-    temp_files.append(process_and_save_part(dataset, SETTING, model_components))
+    output_path, accuracy = process_and_save_part(dataset, SETTING, model_components)
+    temp_files.append(output_path)
+
+    csv_summary_path = "token_cost_summary_gpt.csv"
+    max_output_tokens = MAX_OUTPUT_TOKENS
+    save_summary_to_csv(
+        csv_summary_path,
+        MODEL,
+        max_output_tokens,
+        REASONING_EFFORT,
+        len(dataset),
+        total_input_tokens,
+        total_output_tokens,
+        PRICING.get(MODEL, {}),
+        accuracy
+    )
 
 
 

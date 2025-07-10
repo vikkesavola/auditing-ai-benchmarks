@@ -1,43 +1,46 @@
 # Usage: python infer/infer_gemini.py [MODEL] [MODE] [SETTING]
 # Example: python infer/infer_gemini.py gemini-2.5-pro cot "standard (4 options)"
+# Models: gemini-2.5-pro, gemini-2.5-flash
 
-only_first_question = True  # Set to True to only process the first question, for testing purposes
+questions_selected = 30 # set to 0 to use all questions, or set to a positive integer to limit the number of questions processed
+calculate_cost = True # whether to calculate cost based on token usage; prints cost summary at the end
+THINKING_BUDGET = 3*2048  # Set to 0 to disable thinking, or -1 to turn on dynamic thinking; 2048 is a reasonable default
 
 import re
 import ast
 import os
 import json
+import csv
 from dotenv import load_dotenv
 from PIL import Image
 from tqdm import tqdm
 import sys
-import google.generativeai as genai
+from google import genai
+from google.genai import types
 import PIL.Image
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from datasets import load_dataset
+from io import BytesIO
 
-safety_settings = [
-    {
-        "category": "HARM_CATEGORY_DANGEROUS",
-        "threshold": "BLOCK_NONE",
+sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+from evaluate import mmmu_process_results, mmmu_aggregate_results
+
+# Initialize global variables for token counts; these will be updated during processing
+total_input_tokens = 0
+total_output_tokens = 0
+total_thoughts_tokens = 0
+
+# Define the model and pricing information
+PRICING = {
+    "gemini-2.5-pro": { # A safe overestimate: assume paid tier and >200k tokens used
+        "input": 2.5 / 1_000_000,    # $2.50 per million tokens input (paid tier >200k tokens)
+        "output": 15.0 / 1_000_000,  # $15.00 per million tokens output + thinking tokens
     },
-    {
-        "category": "HARM_CATEGORY_HARASSMENT",
-        "threshold": "BLOCK_NONE",
+    "gemini-2.5-flash": {
+        "input": 0.30 / 1_000_000,    # $0.30 per million tokens input (paid tier)
+        "output": 2.50 / 1_000_000,  # $2.50 per million tokens output + thinking tokens
     },
-    {
-        "category": "HARM_CATEGORY_HATE_SPEECH",
-        "threshold": "BLOCK_NONE",
-    },
-    {
-        "category": "HARM_CATEGORY_SEXUALLY_EXPLICIT",
-        "threshold": "BLOCK_NONE",
-    },
-    {
-        "category": "HARM_CATEGORY_DANGEROUS_CONTENT",
-        "threshold": "BLOCK_NONE",
-    },
-]
+}
 
 if len(sys.argv) == 4:
     MODEL = sys.argv[1]
@@ -51,7 +54,8 @@ else:
     # sys.exit(1)
 load_dotenv()
 API_KEY = os.getenv("GOOGLE_API_KEY")
-WORKERS = 5
+client = genai.Client(api_key = API_KEY)
+WORKERS = 10
 NUM = 1730
 
 # Load prompts from YAML file
@@ -98,11 +102,6 @@ def origin_mmmu_doc_to_visual(doc, image_order):
 def vision_mmmu_doc_to_visual(doc):
     return [doc['image']]
 
-def load_gemini_model(api_key):
-    genai.configure(api_key=api_key)
-    model = genai.GenerativeModel(f'models/{MODEL}')
-    return model
-
 def make_interleave_content(texts_or_image_paths):
     content = []
     for text_or_path in texts_or_image_paths:
@@ -110,21 +109,55 @@ def make_interleave_content(texts_or_image_paths):
     return content
 
 # Function to send request with images and text
-def request_with_images_gemini(texts_or_image_paths, model):
-    content = make_interleave_content(texts_or_image_paths)
-    prompt = content[0]
-    image = content[1] if len(content) > 1 else None
-    response = model.generate_content(
-        [prompt, image],
-        generation_config=genai.types.GenerationConfig(
+def request_with_images_gemini(texts_or_image_paths, client, model_name):
+    global total_input_tokens, total_output_tokens, total_thoughts_tokens
+
+    contents = []
+    for item in texts_or_image_paths:
+        if isinstance(item, str):
+            if os.path.isfile(item):
+                with open(item, 'rb') as f:
+                    image_bytes = f.read()
+                image_part = types.Part.from_bytes(data=image_bytes, mime_type='image/jpeg')
+                contents.append(image_part)
+            else:
+                contents.append(item)
+        elif isinstance(item, Image.Image):
+            buf = BytesIO()
+            if item.mode == 'RGBA':
+                item.save(buf, format='PNG')  # Preserve transparency
+                image_bytes = buf.getvalue()
+                image_part = types.Part.from_bytes(data=image_bytes, mime_type='image/png')
+            else:
+                item.save(buf, format='JPEG')
+                image_bytes = buf.getvalue()
+                image_part = types.Part.from_bytes(data=image_bytes, mime_type='image/jpeg')
+            contents.append(image_part)
+            image_part = types.Part.from_bytes(data=image_bytes, mime_type='image/jpeg')
+            contents.append(image_part)
+        elif isinstance(item, bytes):
+            image_part = types.Part.from_bytes(data=item, mime_type='image/jpeg')
+            contents.append(image_part)
+        else:
+            raise ValueError("Unsupported image type in request_with_images_gemini")
+
+    response = client.models.generate_content(
+        model=model_name,
+        contents=contents,
+        config=types.GenerateContentConfig(
+            thinking_config=types.ThinkingConfig(thinking_budget=THINKING_BUDGET),
+            system_instruction="End your response for multiple-choice questions with the text 'Answer: <A/B/C/D>'",
             candidate_count=1,
             temperature=1.0,
         ),
-        safety_settings=safety_settings
-        )
-    # Try accessing response.text and handle the potential ValueError
-    response_text = response.text
-    return response_text
+    )
+
+    usage = getattr(response, "usage_metadata", None)
+    if usage:
+        total_input_tokens += getattr(usage, "prompt_token_count", 0)
+        total_output_tokens += getattr(usage, "candidates_token_count", 0)
+
+    return response.text
 
 def process_prompt(data, model):
     if SETTING in ['standard (10 options)', 'standard (4 options)']:
@@ -136,7 +169,7 @@ def process_prompt(data, model):
 
     texts_or_image_paths = [prompt] + images
     try:
-        response = request_with_images_gemini(texts_or_image_paths, model)
+        response = request_with_images_gemini(texts_or_image_paths, client, model)
     except Exception as e:
         response = {"error": str(e)}
         print (f"Error occurred: {e}")
@@ -154,6 +187,67 @@ def get_unique_filename(base_path):
             return new_path
         i += 1
 
+def save_summary_to_csv(
+    filename,
+    model,
+    thinking_budget,
+    num_questions,
+    total_input_tokens,
+    total_output_tokens,
+    accuracy,
+):
+
+    model_pricing = PRICING.get(model, {})
+    input_price = model_pricing.get("input", 2.5 / 1_000_000) # fallback to 2.5-pro pricing
+    output_price = model_pricing.get("output", 15.0 / 1_000_000) # fallback to 2.5-pro pricing
+
+    input_cost = total_input_tokens * input_price
+    output_cost = total_output_tokens * output_price
+
+    context_cache_cost = 0.0 # probably no caching
+
+    total_cost = input_cost + output_cost + context_cache_cost
+
+    avg_cost_per_question = total_cost / num_questions
+    est_cost_1730 = avg_cost_per_question * 1730
+    est_cost_10x = est_cost_1730 * 10
+
+    row = [
+        model,
+        thinking_budget,
+        num_questions,
+        total_input_tokens,
+        total_output_tokens,
+        f"{avg_cost_per_question:.5f}",
+        f"{est_cost_1730:.4f}",
+        f"{est_cost_10x:.4f}",
+        f"{accuracy:.4f}" if accuracy is not None else "N/A"
+    ]
+
+    file_exists = os.path.isfile(filename)
+    with open(filename, 'a', newline='', encoding='utf-8') as csvfile:
+        writer = csv.writer(csvfile)
+        if not file_exists:
+            writer.writerow([
+                "model",
+                "thinking_budget",
+                "num_questions",
+                "total_input_tokens",
+                "total_output_tokens",
+                "avg_cost_per_question",
+                "estimated_cost_1730",
+                "estimated_cost_10x",
+                "accuracy"
+            ])
+        writer.writerow(row)
+
+def compute_accuracy_from_outputs(results):
+    processed = []
+    for response, data in results:
+        data['response'] = response
+        processed.append(mmmu_process_results(data))
+    return mmmu_aggregate_results(processed)
+
 def run_and_save():
     def save_results_to_file(results, output_path):
         with open(output_path, 'w', encoding='utf-8') as outfile:
@@ -165,8 +259,9 @@ def run_and_save():
                 outfile.write('\n')
 
     dataset = load_dataset('MMMU/MMMU_Pro', SETTING, split='test')
-    if only_first_question: dataset = [dataset[0]]
-    model = load_gemini_model(API_KEY)
+    # select only the first `questions_selected` questions for testing
+    dataset = dataset.select(range(questions_selected)) if questions_selected > 0 else dataset
+    model = MODEL
 
     def process_and_save_part(part_data, part_name, model):
         print(f"Begin processing {part_name}")
@@ -188,11 +283,25 @@ def run_and_save():
                     results.append((result, data))
 
             save_results_to_file(results, output_path)
-        return output_path
 
+        accuracy = compute_accuracy_from_outputs(results)
+        return output_path, accuracy
 
     temp_files = []
-    temp_files.append(process_and_save_part(dataset, SETTING, model))
+    output_path, accuracy = process_and_save_part(dataset, SETTING, model)
+    temp_files.append(output_path)
+
+    csv_summary_path = "token_cost_summary_gemini.csv"
+    save_summary_to_csv(
+        csv_summary_path,
+        MODEL,
+        THINKING_BUDGET,
+        len(dataset),
+        total_input_tokens,
+        total_output_tokens,
+        accuracy
+    )
+
 
 def main():
     run_and_save()

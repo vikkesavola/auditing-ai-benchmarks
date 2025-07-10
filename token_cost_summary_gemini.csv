@@ -1,0 +1,6 @@
+model,thinking_budget,num_questions,total_input_tokens,total_output_tokens,avg_cost_per_question,estimated_cost_1730,estimated_cost_10x,accuracy
+gemini-2.5-pro,1024,30,23436,28515,0.01621,28.0442,280.4417,0.90
+gemini-2.5-pro,500,30,23436,30819,0.01736,30.0371,300.3712
+gemini-2.5-pro,128,30,23436,36799,0.02035,35.2098,352.0983
+gemini-2.5-pro,2048,30,23436,25936,0.01492,25.8133,258.1333,0.8000
+gemini-2.5-flash,6144,30,24066,21585,0.00204,3.5282,35.2818,0.7330

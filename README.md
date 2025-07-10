@@ -5,11 +5,13 @@
 - outputs found in ./output
 
 infer_gpt.py
-- models: o3 and o3-pro but also gpt-4o for example
+- models: o3 and o3-pro (can be edited to work on GPT models as well)
 - reasoning effort and image detail can be set
+- setting max_output_tokens cuts costs but causes problems with complex tasks (doesn't always get a response)
 
 infer_gemini.py
 - models: gemini-2.5-pro and gemini-2.5-flash for example
+- thinking budget can be set
 
 infer_claude.py
 - models: claude-opus-4-20250514 and claude-sonnet-4-20250514 for example
@@ -18,6 +20,19 @@ infer_claude.py
 - uses jsonl files in ./output and combines the results
 - uses evaluate.py but doesn't require it to be run separately
 - reports the results in ./results/per_question_accuracy.csv
+
+# Price estimation
+- very item-specific: image sizes vary, task complexity varies etc.
+- easiest to estimate by running on a subset and taking the average tokens used
+
+o3
+- even low effort is expensive and achieves great results (~90 % accuracy)
+- high image detail is more accurate and costs less than low detail (more cheap input tokens, less expensive output tokens)
+
+gemini-2.5
+- flash-model cheaper and good enough (~73 % accuracy)
+- assume paid tier instead of free
+- capping thinking_budget at a certain value
 
 # Notes:
 - Claude inference script hasn't been tested (no free plan, $5 minimum)

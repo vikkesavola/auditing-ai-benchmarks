@@ -197,7 +197,7 @@ def evaluate_mmmu(samples):
     pred_correct = 0
     judge_dict = dict()
     for sample in samples:
-        gold_i = sample["answer"] # Edited, previously 'answers' which isn't found
+        gold_i = sample["answer"]
         pred_i = sample["parsed_pred"]
 
         correct = eval_multi_choice(gold_i, pred_i)
@@ -228,10 +228,10 @@ def parse_multi_choice_response(response, all_choices, index2ans):
     if last_answer_pos != -1:
         # Extract the string after "Answer:"
         answer_str = response[last_answer_pos + len("Answer:"):].strip()
-        
+
         # Find a unique match in the options
         matching_options = [option for option in all_choices if option in answer_str]
-        
+
         # If a unique match is found, return that option
         if len(matching_options) == 1:
             return matching_options[0]
