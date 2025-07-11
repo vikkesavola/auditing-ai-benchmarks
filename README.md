@@ -35,8 +35,8 @@ infer_claude.py
 - high image detail is more accurate and costs less than low detail (more input tokens, less output tokens)
 
 ## Google models
-- gemini-2.5-flash model cheaper than pro, ~73 % accuracy 30 items
-- 2.5-pro 80-90 %
+- gemini-2.5-flash model cheaper than pro, ~87 % accuracy 50 items
+- 2.5-pro not much better (85-90 %)
 - assume paid tier instead of free
 - capping thinking_budget at a certain value
 
