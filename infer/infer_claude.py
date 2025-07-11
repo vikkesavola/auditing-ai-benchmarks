@@ -2,7 +2,11 @@
 # Usage: python infer/infer_claude.py [MODEL] [MODE] [SETTING]
 # Example: python infer/infer_claude.py claude-sonnet-4-20250514 cot "standard (4 options)"
 
-only_first_question = True  # Set to True to only process the first question, for testing purposes
+questions_selected = 30 # set to 0 to use all questions, or set to a positive integer to limit the number of questions processed
+if_max_tokens = False
+MAX_TOKENS = 4096  # Set to 0 to disable max tokens, or -1 to turn on dynamic thinking;
+if_thinking = "enabled"  # Set to "disabled" to disable thinking
+BUDGET_TOKENS = 3 * 2048  # Set to 0 to disable thinking, or -1 to turn on dynamic thinking; must be less than MAX_TOKENS
 
 import re
 import ast
@@ -19,6 +23,20 @@ from io import BytesIO
 import requests
 from concurrent.futures import ThreadPoolExecutor
 from datasets import load_dataset
+
+# Import from evaluate.py to compute accuracy
+sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+from evaluate import mmmu_process_results, mmmu_aggregate_results
+
+# Token tracking
+total_input_tokens = 0
+total_output_tokens = 0
+
+# Pricing per million tokens ($)
+PRICING = {
+    "claude-opus-4-20250514":       {"input": 15.00 / 1_000_000, "cached_input": 0.50 / 1_000_000, "output": 75.00 / 1_000_000},
+    "claude-sonnet-4-20250514":   {"input": 3.00 / 1_000_000, "output": 15.00 / 1_000_000},
+}
 
 if len(sys.argv) == 4:
     MODEL = sys.argv[1]
@@ -87,13 +105,27 @@ def load_model(model_name="Claude", base_url="", api_key="", model="claude-sonne
     model_components['api_key'] = api_key
     return model_components
 
-def request(prompt, timeout=120, max_tokens=1024, base_url="", api_key="", model="claude-sonnet-4-20250514", model_name=None):
+# Request without images
+def request(prompt, timeout=120, max_tokens=MAX_TOKENS, base_url="", api_key="", model="claude-sonnet-4-20250514", model_name=None):
+    global total_input_tokens, total_output_tokens
     client = anthropic.Anthropic(api_key=api_key)
     response = client.messages.create(
         model=model,
         max_tokens=max_tokens,
+        temperature=1.0,
+        thinking={
+            "type": "enabled",
+            "budget_tokens": BUDGET_TOKENS
+        },
         messages = [{"role": "user", "content": [{"type": "text", "text": prompt}]}])
-    return {"choices": [{"message": {"content": response.content}}]}
+    
+    input_tokens = response.usage.input_tokens
+    output_tokens = response.usage.output_tokens
+    total_input_tokens += input_tokens
+    total_output_tokens += output_tokens
+
+    return {"choices": [{"message": {"content": "".join(block["text"] for block in response.content if block["type"] == "text")}}]}
+
 
 def encode_pil_image(pil_image):
     # Create a byte stream object
@@ -123,11 +155,17 @@ def make_interleave_content(texts_or_image_paths):
     return content
 
 # Function to send request with images and text
-def request_with_images(texts_or_image_paths, timeout=60, max_tokens=300, api_key="", model="claude-sonnet-4-20250514"):
+def request_with_images(texts_or_image_paths, timeout=60, max_tokens=MAX_TOKENS, api_key="", model="claude-sonnet-4-20250514"):
+    global total_input_tokens, total_output_tokens
     client = anthropic.Anthropic(api_key=api_key)
     response = client.messages.create(
         model=model,
         max_tokens=max_tokens,
+        temperature=1.0,
+        thinking={
+            "type": "enabled",
+            "budget_tokens": BUDGET_TOKENS
+        },
         messages=[
             {
                 "role": "user",
@@ -135,10 +173,15 @@ def request_with_images(texts_or_image_paths, timeout=60, max_tokens=300, api_ke
             }
         ]
     )
-    return {"choices": [{"message": {"content": response.content}}]}
+    input_tokens = response.usage.input_tokens
+    output_tokens = response.usage.output_tokens
+    total_input_tokens += input_tokens
+    total_output_tokens += output_tokens
+
+    return {"choices": [{"message": {"content": "".join(block["text"] for block in response.content if block["type"] == "text")}}]}
     
 
-def infer(prompts, max_tokens=4096, use_vllm=False, **kwargs):
+def infer(prompts, max_tokens=MAX_TOKENS, use_vllm=False, **kwargs):
     model = kwargs.get('model')
     base_url = kwargs.get('base_url')
     api_key = kwargs.get('api_key')
@@ -171,7 +214,7 @@ def process_prompt(data, model_components):
     else:
         raise ValueError(f"Unknown setting: {SETTING}")
 
-    return infer({"prompt": prompt, "images": images}, max_tokens=4096, **model_components), data
+    return infer({"prompt": prompt, "images": images}, max_tokens=MAX_TOKENS, **model_components), data
 
 def get_unique_filename(base_path):
     if not os.path.exists(base_path):
@@ -185,6 +228,63 @@ def get_unique_filename(base_path):
             return new_path
         i += 1
 
+def save_summary_to_csv(
+    filename,
+    model,
+    max_tokens,
+    budget_tokens,
+    num_questions,
+    total_input_tokens,
+    total_output_tokens,
+    pricing,
+    accuracy,
+):
+    input_cost = total_input_tokens * pricing.get("input", 0)
+    output_cost = total_output_tokens * pricing.get("output", 0)
+    total_cost = input_cost + output_cost
+    avg_cost_per_question = total_cost / num_questions
+    est_cost_1730 = avg_cost_per_question * 1730
+    est_cost_10x = est_cost_1730 * 10
+
+    row = [
+        model,
+        max_tokens if if_max_tokens else "N/A",
+        budget_tokens if if_thinking == "enabled" else "N/A",
+        num_questions,
+        total_input_tokens,
+        total_output_tokens,
+        f"{avg_cost_per_question:.5f}",
+        f"{est_cost_1730:.4f}",
+        f"{est_cost_10x:.4f}",
+        accuracy,
+    ]
+
+    file_exists = os.path.isfile(filename)
+    with open(filename, 'a', newline='', encoding='utf-8') as csvfile:
+        writer = csv.writer(csvfile)
+        if not file_exists:
+            # Write header
+            writer.writerow([
+                "model",
+                "max_tokens",
+                "budget_tokens",
+                "num_questions",
+                "total_input_tokens",
+                "total_output_tokens",
+                "avg_cost_per_question",
+                "estimated_cost_1730",
+                "estimated_cost_10x",
+                "accuracy"
+            ])
+        writer.writerow(row)
+
+def compute_accuracy_from_outputs(results):
+    processed = []
+    for response, data in results:
+        data['response'] = response
+        processed.append(mmmu_process_results(data))
+    return mmmu_aggregate_results(processed)
+
 def run_and_save():
     def save_results_to_file(results, output_path):
         with open(output_path, 'w', encoding='utf-8') as outfile:
@@ -196,7 +296,7 @@ def run_and_save():
                 outfile.write('\n')
     
     dataset = load_dataset('MMMU/MMMU_Pro', SETTING, split='test')
-    if only_first_question: dataset = [dataset[0]]
+    dataset = dataset.select(range(questions_selected)) if questions_selected > 0 else dataset # select only the first `questions_selected` questions for testing
     model_components = load_model(model_name='Claude', api_key=API_KEY, model=MODEL)
     
     def process_and_save_part(part_data, part_name, model_components):
@@ -220,13 +320,27 @@ def run_and_save():
 
             save_results_to_file(results, output_path)
 
-
-        return output_path
+        accuracy = compute_accuracy_from_outputs(results)
+        return output_path, accuracy
 
     temp_files = []
-    temp_files.append(process_and_save_part(dataset, SETTING, model_components))
+    output_path, accuracy = process_and_save_part(dataset, SETTING, model_components)
+    temp_files.append(output_path)
 
-
+    csv_summary_path = "token_cost_summary_claude.csv"
+    max_tokens = MAX_TOKENS
+    budget_tokens= BUDGET_TOKENS
+    save_summary_to_csv(
+        csv_summary_path,
+        MODEL,
+        max_tokens,
+        budget_tokens,
+        len(dataset),
+        total_input_tokens,
+        total_output_tokens,
+        PRICING.get(MODEL, {}),
+        accuracy
+    )
 
 def main():
     run_and_save()

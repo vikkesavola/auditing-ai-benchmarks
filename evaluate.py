@@ -218,40 +218,58 @@ def parse_multi_choice_responses(response):
     pred_indexs = []
     return pred_indexs
 
-def parse_multi_choice_response(response, all_choices, index2ans):
+def parse_multi_choice_response(response, all_choices, index2ans): 
     """
     Parse the prediction from the generated response.
     Return the predicted index, e.g., A, B, C, D.
-    https://github.com/MMMU-Benchmark/MMMU/blob/51ce7f3e829c16bb44bc5445782686b4c3508794/eval/eval_utils.py#L10
     """
+
+    # Prioritize "Answer: X" format
     last_answer_pos = response.rfind("Answer:")
     if last_answer_pos != -1:
-        # Extract the string after "Answer:"
         answer_str = response[last_answer_pos + len("Answer:"):].strip()
-
-        # Find a unique match in the options
         matching_options = [option for option in all_choices if option in answer_str]
-
-        # If a unique match is found, return that option
         if len(matching_options) == 1:
             return matching_options[0]
 
-    #match = re.match(r"^([A-J])\.\s", response.strip())
-    #if match:
-    #    return match.group(1)
-        
+    # Try to extract final answer boxed choice only when clearly marked
+    final_boxed = re.search(
+        r"(?:final answer\s*(?:is|:)?|answer\s*(?:is|:)?|thus\s*(?:the)? answer\s*(?:is|:)?)"
+        r"[^A-J\\$]*\\boxed\{([A-J])\}",
+        response,
+        re.IGNORECASE
+    )
+    if final_boxed:
+        return final_boxed.group(1).upper()
+
+    # Check for standalone boxed answer at the very end — common in Gemini
+    trailing_boxed = re.search(r"\\boxed\{([A-J])\}[^A-J]*$", response.strip(), re.IGNORECASE)
+    if trailing_boxed:
+        return trailing_boxed.group(1).upper()
+
+    # Also check for math-mode version like $\\boxed{B}$ at the very end
+    latex_final = re.search(r"\$\\boxed\{([A-J])\}\$[^A-J]*$", response.strip())
+    if latex_final:
+        return latex_final.group(1).upper()
+
+    # Try matching simple final answer patterns
+    final_match = re.search(r"final answer\s*(?:is|:)?\s*([A-J])\b", response, re.IGNORECASE)
+    if final_match:
+        return final_match.group(1).upper()
+
+    # Original fallback heuristic logic
     if isinstance(response, str):
         for char in [",", ".", "!", "?", ";", ":", "'"]:
             response = response.strip(char)
-        response = " " + response + " "  # add space to avoid partial match
+        response = " " + response + " "
     else:
-        print (response)
+        print(response)
         response = ""
-    
 
     index_ans = True
     ans_with_brack = False
     candidates = []
+
     for choice in all_choices:  # e.g., (A) (B) (C) (D)
         if f"({choice})" in response:
             candidates.append(choice)
@@ -267,14 +285,13 @@ def parse_multi_choice_response(response, all_choices, index2ans):
             if f"{choice}." in response:
                 candidates.append(choice)
 
-    # if all above doesn't get candidates, check if the content is larger than 5 tokens and try to parse the example
     if len(candidates) == 0 and len(response.split()) > 5:
         for index, ans in index2ans.items():
             if ans.lower() in response.lower():
                 candidates.append(index)
-                index_ans = False  # it's content ans.
+                index_ans = False
 
-    if len(candidates) == 0:  # still not get answer, randomly choose one.
+    if len(candidates) == 0:
         pred_index = random.choice(all_choices)
     elif len(candidates) > 1:
         start_indexes = []
@@ -282,8 +299,7 @@ def parse_multi_choice_response(response, all_choices, index2ans):
             if ans_with_brack:
                 for can in candidates:
                     index = response.rfind(f"({can})")
-                    start_indexes.append(index)  # -1 will be ignored anyway
-                # start_indexes = [generated_response.index(f'({can})') for can in candidates]
+                    start_indexes.append(index)
             else:
                 for can in candidates:
                     index = response.rfind(f" {can} ")
@@ -292,12 +308,12 @@ def parse_multi_choice_response(response, all_choices, index2ans):
             for can in candidates:
                 index = response.lower().rfind(index2ans[can].lower())
                 start_indexes.append(index)
-        # get the last one
         pred_index = candidates[np.argmax(start_indexes)]
-    else:  # if only one candidate, use it.
+    else:
         pred_index = candidates[0]
 
     return pred_index
+
 
 
 def extract_numbers(string):

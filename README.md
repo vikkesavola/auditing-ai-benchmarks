@@ -3,18 +3,21 @@
 - two modes: chain of thought ('cot') and 'direct'
 - three settings: 'standard (4 options)', 'standard (10 options)' and 'vision'
 - outputs found in ./output
+- speed depends on parallel workers, internet connection etc.
 
 infer_gpt.py
-- models: o3 and o3-pro (can be edited to work on GPT models as well)
+- models: o3 and o3-pro as well as GPT models such as 4.1
 - reasoning effort and image detail can be set
 - setting max_output_tokens cuts costs but causes problems with complex tasks (doesn't always get a response)
 
 infer_gemini.py
 - models: gemini-2.5-pro and gemini-2.5-flash for example
 - thinking budget can be set
+- parsing the answer is difficult because gemini forgets to follow answer instructions
 
 infer_claude.py
 - models: claude-opus-4-20250514 and claude-sonnet-4-20250514 for example
+- thinking budget & max tokens can be set
 
 # per-question accuracy
 - uses jsonl files in ./output and combines the results
@@ -25,12 +28,15 @@ infer_claude.py
 - very item-specific: image sizes vary, task complexity varies etc.
 - easiest to estimate by running on a subset and taking the average tokens used
 
-o3
-- even low effort is expensive and achieves great results (~90 % accuracy)
-- high image detail is more accurate and costs less than low detail (more cheap input tokens, less expensive output tokens)
+## OpenAI models
+- o3: even low effort is expensive and achieves great results (~90 % accuracy 30 items)
+- o4-mini: ~83 % accuracy 30 items
+- GPT-4.1: ~80 % accuracy 30 items
+- high image detail is more accurate and costs less than low detail (more input tokens, less output tokens)
 
-gemini-2.5
-- flash-model cheaper and good enough (~73 % accuracy)
+## Google models
+- gemini-2.5-flash model cheaper than pro, ~73 % accuracy 30 items
+- 2.5-pro 80-90 %
 - assume paid tier instead of free
 - capping thinking_budget at a certain value
 

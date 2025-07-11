@@ -1,10 +1,10 @@
 # Usage: python infer/infer_gemini.py [MODEL] [MODE] [SETTING]
-# Example: python infer/infer_gemini.py gemini-2.5-pro cot "standard (4 options)"
+# Example: python infer/infer_gemini.py gemini-2.5-flash cot "standard (4 options)"
 # Models: gemini-2.5-pro, gemini-2.5-flash
 
 questions_selected = 30 # set to 0 to use all questions, or set to a positive integer to limit the number of questions processed
 calculate_cost = True # whether to calculate cost based on token usage; prints cost summary at the end
-THINKING_BUDGET = 3*2048  # Set to 0 to disable thinking, or -1 to turn on dynamic thinking; 2048 is a reasonable default
+THINKING_BUDGET = 2048  # Set to 0 to disable thinking, or -1 to turn on dynamic thinking
 
 import re
 import ast
@@ -22,6 +22,7 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from datasets import load_dataset
 from io import BytesIO
 
+# Import from evaluate.py to compute accuracy
 sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from evaluate import mmmu_process_results, mmmu_aggregate_results
 
@@ -146,7 +147,7 @@ def request_with_images_gemini(texts_or_image_paths, client, model_name):
         contents=contents,
         config=types.GenerateContentConfig(
             thinking_config=types.ThinkingConfig(thinking_budget=THINKING_BUDGET),
-            system_instruction="End your response for multiple-choice questions with the text 'Answer: <A/B/C/D>'",
+            system_instruction="End your response with 'Answer: <letter>'",
             candidate_count=1,
             temperature=1.0,
         ),

@@ -1,14 +1,14 @@
-# Works for o3 and o3-pro
+# Works for o3, o3-pro and GPT-models like 4.1
 # Usage: python infer/infer_gpt.py [MODEL] [MODE] [SETTING]
 # Example: python infer/infer_gpt.py o3 cot "standard (4 options)"
 
-questions_selected = 30 # set to 0 to use all questions, or set to a positive integer to limit the number of questions processed
+questions_selected = 1 # set to 0 to use all questions, or set to a positive integer to limit the number of questions processed
 REASONING_EFFORT = "low"  # can be "low", "medium", or "high" for o3 models; affects output tokens capped by set_max_output_tokens
 if_max_output_tokens = False
 MAX_OUTPUT_TOKENS = 1024 # maximum output tokens for the model; can be adjusted as needed
-IMAGE_DETAIL = "low"  # can be "low" or "high" for image quality in requests
+IMAGE_DETAIL = "high"  # can be "low" or "high" for image quality in requests
 calculate_cost = True # whether to calculate cost based on token usage; prints cost summary at the end
-set_truncation = "auto"  # or "disabled"; whether to truncate the input text to fit within the model's context window. Disabling causes errors for complex tasks.
+TRUNCATION = "auto"  # or "disabled"; whether to truncate the input text to fit within the model's context window. Disabling causes errors for complex tasks.
 
 import re
 import ast
@@ -40,7 +40,8 @@ PRICING = {
     "o3":       {"input": 2.00 / 1_000_000, "cached_input": 0.50 / 1_000_000, "output": 8.00 / 1_000_000},
     "o3-pro":   {"input": 20.00 / 1_000_000, "output": 80.00 / 1_000_000},
     "o3-mini": {"input": 1.10 / 1_000_000, "cached_input": 0.55 / 1_000_000, "output": 4.40 / 1_000_000},
-    "o3-deep-research": {"input": 10.00 / 1_000_000, "cached_input": 2.50 / 1_000_000, "output": 40.00 / 1_000_000},
+    "gpt-4.1":   {"input": 2.00 / 1_000_000, "output": 8.00 / 1_000_000},
+    "o4-mini": {"input": 1.10 / 1_000_000, "output": 4.40 / 1_000_000},
 }
 
 if len(sys.argv) == 4:
@@ -112,12 +113,13 @@ def load_model(model_name="o3", base_url="", api_key="", model="o3"):
 
 def request(prompt, timeout=120, max_tokens=MAX_OUTPUT_TOKENS, base_url="", api_key="", model="o3", model_name=None):
     client = OpenAI(base_url=base_url, api_key=api_key)
+    global total_input_tokens, total_output_tokens
 
     messages = [
         {"role": "user", "content": prompt}
     ]
 
-    if model.startswith("o3"):  # use Responses API for o3/o3-pro
+    if model.startswith("o3") or model.startswith("o4"):  # use Responses API for o3 and o4 models
         response = client.responses.create(
             model=model,
             reasoning={"effort": REASONING_EFFORT},
@@ -126,13 +128,9 @@ def request(prompt, timeout=120, max_tokens=MAX_OUTPUT_TOKENS, base_url="", api_
             temperature=1.0
         )
 
-        # Track and print token usage
         input_tokens = response.usage.input_tokens
         output_tokens = response.usage.output_tokens
-        total_tokens = response.usage.total_tokens
 
-        # Accumulate globally
-        global total_input_tokens, total_output_tokens
         total_input_tokens += input_tokens
         total_output_tokens += output_tokens
 
@@ -146,6 +144,13 @@ def request(prompt, timeout=120, max_tokens=MAX_OUTPUT_TOKENS, base_url="", api_
             max_tokens=max_tokens,
             timeout=timeout
         )
+
+        input_tokens = response.usage.prompt_tokens
+        output_tokens = response.usage.completion_tokens
+
+        total_input_tokens += input_tokens
+        total_output_tokens += output_tokens
+
         return response
 
 
@@ -163,68 +168,110 @@ def make_interleave_content(texts_or_images):
     content = []
     for item in texts_or_images:
         if isinstance(item, str):
-            content.append({
-                "type": "input_text",
-                "text": item
-            })
+            if MODEL.startswith("o3") or MODEL.startswith("o4"):
+                content.append({
+                    "type": "input_text",
+                    "text": item
+                })
+            else:
+                content.append({
+                    "type": "text",
+                    "text": item
+                })
         else:
             base64_image = encode_pil_image(item)
-            content.append({
-                "type": "input_image",
-                "image_url": f"data:image/png;base64,{base64_image}",
-                "detail": IMAGE_DETAIL
-            })
+            if MODEL.startswith("o3") or MODEL.startswith("o4"):
+                content.append({
+                    "type": "input_image",
+                    "image_url": f"data:image/png;base64,{base64_image}",
+                    "detail": IMAGE_DETAIL
+                })
+            else:
+                content.append({
+                    "type": "image_url",
+                    "image_url": {
+                        "url": f"data:image/png;base64,{base64_image}"
+                    }
+                })
     return content
 
 # Function to send request with images and text
 def request_with_images(texts_or_images, timeout=60, max_tokens=MAX_OUTPUT_TOKENS, base_url="", api_key="", model="o3"):
     client = OpenAI(base_url=base_url, api_key=api_key)
+    global total_input_tokens, total_output_tokens
 
     input_data = [
-        {
-            "role": "system",
-            "content": "End your response for multiple-choice questions with the text 'Answer: <A/B/C/D>'"
-        },
         {
             "role": "user",
             "content": make_interleave_content(texts_or_images)
         }
     ]
-    try:
-        response = client.responses.create(
-            model=model,
-            reasoning={"effort": REASONING_EFFORT},
-            input=input_data,
-            max_output_tokens = MAX_OUTPUT_TOKENS if if_max_output_tokens else None,
-            temperature=1.0,
-            #timeout=timeout,
-            truncation=set_truncation,
-        )
 
-        # Track and print token usage
-        input_tokens = response.usage.input_tokens
-        output_tokens = response.usage.output_tokens
-        total_tokens = response.usage.total_tokens
+    if model.startswith("o3") or model.startswith("o4"):  # use Responses API for o3 and o4 models
+        try:
+            response = client.responses.create(
+                model=model,
+                reasoning={"effort": REASONING_EFFORT},
+                input=input_data,
+                max_output_tokens = MAX_OUTPUT_TOKENS if if_max_output_tokens else None,
+                temperature=1.0,
+                #timeout=timeout,
+                truncation=TRUNCATION,
+            )
 
-        # Accumulate globally
-        global total_input_tokens, total_output_tokens
+            input_tokens = response.usage.input_tokens
+            output_tokens = response.usage.output_tokens
+
+            total_input_tokens += input_tokens
+            total_output_tokens += output_tokens
+
+            return response.output_text
+        
+        except OpenAIError as e:
+            print("OpenAI API Error in request_with_images:")
+            print("Status code:", getattr(e, "http_status", "N/A"))
+            error_info = getattr(e, "error", {})
+            print("Error message:", error_info.get("message", str(e)))
+            print("Error code:", error_info.get("code", "N/A"))
+            print("Error type:", error_info.get("type", "N/A"))
+            request_id = getattr(e, "headers", {}).get("x-request-id", None)
+            if request_id:
+                print("Request ID:", request_id)
+            # Optionally return error info or re-raise
+            return {"error": error_info.get("message", str(e))}
+
+    else:  # use Chat Completions for GPT models
+        headers = {
+                "Content-Type": "application/json",
+                "Authorization": f"Bearer {api_key}"
+            }
+        
+        payload = {
+            "model": model,
+            "messages": [
+                {
+                    "role": "system",
+                    "content": "You are ChatGPT, a large language model trained by OpenAI, based on the GPT-4 architecture."
+                },
+                {
+                    "role": "user",
+                    "content": make_interleave_content(texts_or_images)
+                }
+            ],
+            "max_tokens": max_tokens
+        }
+
+        response = requests.post(f"{base_url}/chat/completions", headers=headers, json=payload, timeout=timeout)
+        response.raise_for_status()
+        response_json = response.json()
+
+        input_tokens = response_json.get("usage", {}).get("prompt_tokens", 0)
+        output_tokens = response_json.get("usage", {}).get("completion_tokens", 0)
         total_input_tokens += input_tokens
         total_output_tokens += output_tokens
 
-        return response.output_text
+        return response_json["choices"][0]["message"]["content"]
 
-    except OpenAIError as e:
-        print("OpenAI API Error in request_with_images:")
-        print("Status code:", getattr(e, "http_status", "N/A"))
-        error_info = getattr(e, "error", {})
-        print("Error message:", error_info.get("message", str(e)))
-        print("Error code:", error_info.get("code", "N/A"))
-        print("Error type:", error_info.get("type", "N/A"))
-        request_id = getattr(e, "headers", {}).get("x-request-id", None)
-        if request_id:
-            print("Request ID:", request_id)
-        # Optionally return error info or re-raise
-        return {"error": error_info.get("message", str(e))}
 
 def infer(prompts, max_tokens=MAX_OUTPUT_TOKENS, use_vllm=False, **kwargs):
     model = kwargs.get('model')
@@ -272,7 +319,6 @@ def get_unique_filename(base_path):
             return new_path
         i += 1
 
-
 def save_summary_to_csv(
     filename,
     model,
@@ -293,8 +339,8 @@ def save_summary_to_csv(
 
     row = [
         model,
-        max_output_tokens,
-        reasoning_effort,
+        max_output_tokens if if_max_output_tokens else "N/A",
+        reasoning_effort if model.startswith("o3") or model.startswith("o4") else "N/A",
         IMAGE_DETAIL,
         num_questions,
         total_input_tokens,
