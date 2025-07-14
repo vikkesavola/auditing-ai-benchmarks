@@ -16,6 +16,7 @@ import sys
 import pandas as pd
 import sys
 
+print_results = False  # set to True to print the results
 
 def mmmu_process_results(results):
     pred = results['response']
@@ -84,7 +85,7 @@ def mmmu_aggregate_results(results):
         "num": sum([cat_results["num_example"] for cat_results in evaluation_result.values()]),
         "acc": round(all_ins_acc, 3),
     }
-    print(printable_results)
+    if print_results: print(printable_results)
     return printable_results["Overall"]["acc"]
 
 

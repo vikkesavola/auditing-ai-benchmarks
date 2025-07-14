@@ -1,6 +1,5 @@
 # Takes the jsonl files in the output directory and computes the per question accuracy for each question
 # and reports the results in "./results/per_question_accuracy.csv".
-# Does not require the evaluate.py script to be run first.
 
 import os
 import json

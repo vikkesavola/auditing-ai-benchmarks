@@ -16,6 +16,7 @@ from dotenv import load_dotenv
 from PIL import Image
 from tqdm import tqdm
 import sys
+import csv
 from openai import OpenAI
 import anthropic
 import base64
@@ -114,9 +115,9 @@ def request(prompt, timeout=120, max_tokens=MAX_TOKENS, base_url="", api_key="",
         max_tokens=max_tokens,
         temperature=1.0,
         thinking={
-            "type": "enabled",
+            "type": if_thinking,
             "budget_tokens": BUDGET_TOKENS
-        },
+        } if if_thinking == "enabled" else None,
         messages = [{"role": "user", "content": [{"type": "text", "text": prompt}]}])
     
     input_tokens = response.usage.input_tokens
@@ -163,9 +164,9 @@ def request_with_images(texts_or_image_paths, timeout=60, max_tokens=MAX_TOKENS,
         max_tokens=max_tokens,
         temperature=1.0,
         thinking={
-            "type": "enabled",
+            "type": if_thinking,
             "budget_tokens": BUDGET_TOKENS
-        },
+        } if if_thinking == "enabled" else None,
         messages=[
             {
                 "role": "user",
