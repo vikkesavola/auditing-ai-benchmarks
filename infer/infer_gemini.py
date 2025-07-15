@@ -4,7 +4,7 @@
 
 questions_selected = 10 # set to 0 to use all questions, or set to a positive integer to limit the number of questions processed
 calculate_cost = True # whether to calculate cost based on token usage; prints cost summary at the end
-THINKING_BUDGET = 3*2048  # Set to 0 to disable thinking, or -1 to turn on dynamic thinking
+THINKING_BUDGET = 2048  # Set to 0 to disable thinking, or -1 to turn on dynamic thinking
 
 import re
 import ast
@@ -222,7 +222,7 @@ def save_summary_to_csv(
     total_input_tokens,
     total_output_tokens,
     accuracy,
-    is_batch=False
+    is_batch
 ):
     # Use batch pricing if batch mode is enabled
     if is_batch:
@@ -235,15 +235,16 @@ def save_summary_to_csv(
 
     input_cost = total_input_tokens * input_price
     output_cost = total_output_tokens * output_price
-    context_cache_cost = 0.0 # probably no caching
+    context_cache_cost = 0.0 # assume no caching
     total_cost = input_cost + output_cost + context_cache_cost
 
     avg_cost_per_question = total_cost / num_questions
     est_cost_1730 = avg_cost_per_question * 1730
     est_cost_10x = est_cost_1730 * 10
-    
+      
+    batch_suffix = "_batch" if is_batch else ""
     row = [
-        model,
+        f"{model}{batch_suffix}",
         thinking_budget,
         num_questions,
         total_input_tokens,
@@ -252,7 +253,6 @@ def save_summary_to_csv(
         f"{est_cost_1730:.4f}",
         f"{est_cost_10x:.4f}",
         f"{accuracy:.4f}" if accuracy is not None else "N/A",
-        "batch" if is_batch else "individual"
     ]
 
     file_exists = os.path.isfile(filename)
@@ -268,8 +268,7 @@ def save_summary_to_csv(
                 "avg_cost_per_question",
                 "estimated_cost_1730",
                 "estimated_cost_10x",
-                "accuracy",
-                "processing_mode"
+                "accuracy"
             ])
         writer.writerow(row)
 
@@ -488,6 +487,7 @@ def process_batch_results(client, completed_batch_job, dataset):
                 if line.strip():
                     try:
                         result = json.loads(line)
+
                         key = result.get('key')
                         if not key or key in processed_keys:
                             continue
@@ -529,12 +529,12 @@ def process_batch_results(client, completed_batch_job, dataset):
                                 response_text = str(response_data)
                             
                             # Extract usage statistics
-                            if 'usage_metadata' in response_data:
-                                usage = response_data['usage_metadata']
-                                total_input_tokens += usage.get('prompt_token_count', 0)
+                            if 'usageMetadata' in response_data:
+                                usage = response_data['usageMetadata']
+                                total_input_tokens += usage.get('promptTokenCount', 0)
                                 total_output_tokens += (
-                                    usage.get('candidates_token_count', 0) +
-                                    usage.get('thoughts_token_count', 0)
+                                    usage.get('candidatesTokenCount', 0) +
+                                    usage.get('thoughtsTokenCount', 0)
                                 )
                                 
                             results.append((response_text, data))
@@ -660,7 +660,7 @@ def run_batch_processing():
         total_input_tokens,
         total_output_tokens,
         accuracy,
-        is_batch=True
+        USE_BATCH
     )
     
     print(f"Batch processing completed. Results saved to: {output_path}")
@@ -722,7 +722,7 @@ def run_and_save():
         total_input_tokens,
         total_output_tokens,
         accuracy,
-        is_batch=False
+        USE_BATCH
     )
 
 def main():

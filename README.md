@@ -47,7 +47,7 @@
 - 2.5-pro not much better (85-90 %)
 - assume paid tier instead of free
 - capping thinking_budget at a certain value
-- batch mode works, but doesn't output price estimate correctly
+- batch mode works
 
 ## Anthropic models
 - infer_claude.py normal mode, infer_claude_batch.py work in progress but supports batch mode
