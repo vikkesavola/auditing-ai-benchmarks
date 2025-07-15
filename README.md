@@ -8,7 +8,7 @@
 ## infer_gpt.py
 - models: o3 and o3-pro as well as GPT models such as 4.1
 - reasoning effort and image detail can be set
-- setting max_output_tokens cuts costs but causes problems with complex tasks (doesn't always get a response)
+- setting max_output_tokens causes problems with complex tasks (doesn't always get a response)
 
 ## infer_gemini.py
 - models: gemini-2.5-pro and gemini-2.5-flash for example
@@ -21,11 +21,12 @@
 # per-question accuracy
 - uses jsonl files in ./output and combines the results
 - outputs the results in ./results/per_question_accuracy.csv
+- per-model mode: processes outputs per model
 
 # final 10 runs
 - run_all.py runs all 3 at the same time
 - inference outputs in ./output
-- final evaluation using per_question_accuracy.py -> results found in ./results/per_question_accuracy.csv
+- final evaluation using per_question_accuracy.py -> per-model results found in ./results/per_question_accuracy.csv
 - how many concurrent workers per AI?
 - stop on failure?
 - batch mode: first run creates the batch file, later runs use the same inputs -> token caching

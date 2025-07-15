@@ -2,12 +2,12 @@
 # Usage: python infer/infer_gpt.py [MODEL] [MODE] [SETTING] [--batch] [--run-id <number>]
 # Example: python infer/infer_gpt.py o3 cot "standard (4 options)" --batch --run-id 0
 
-questions_selected = 1 # set to 0 to use all questions, or set to a positive integer to limit the number of questions processed
+questions_selected = 30 # set to 0 to use all questions, or set to a positive integer to limit the number of questions processed
 REASONING_EFFORT = "low"  # can be "low", "medium", or "high" for o3 models; affects output tokens capped by set_max_output_tokens
-if_max_output_tokens = False # whether to set max output tokens
+if_max_output_tokens = False # whether to use max output tokens
 MAX_OUTPUT_TOKENS = 1024 # maximum output tokens for the model; can be adjusted as needed
 IMAGE_DETAIL = "high"  # can be "low" or "high" for image quality in requests
-calculate_cost = False # whether to calculate cost based on token usage; prints cost summary at the end
+calculate_cost = True # whether to calculate cost based on token usage; prints cost summary at the end
 TRUNCATION = "auto"  # or "disabled"; whether to truncate the input text to fit within the model's context window. Disabling causes errors for complex tasks.
 
 # Batch processing settings

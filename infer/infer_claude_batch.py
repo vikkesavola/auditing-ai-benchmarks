@@ -4,7 +4,7 @@
 
 questions_selected = 1 # set to 0 to use all questions, or set to a positive integer to limit the number of questions processed
 if_max_tokens = False
-MAX_TOKENS = 4096  # Set to 0 to disable max tokens, or -1 to turn on dynamic thinking;
+MAX_TOKENS = 2048  # Set to 0 to disable max tokens, or -1 to turn on dynamic thinking;
 if_thinking = "enabled"  # Set to "disabled" to disable thinking
 BUDGET_TOKENS = 3 * 2048  # Set to 0 to disable thinking, or -1 to turn on dynamic thinking; must be less than MAX_TOKENS
 
