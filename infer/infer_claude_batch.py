@@ -3,10 +3,9 @@
 # Example: python infer/infer_claude_batch.py claude-sonnet-4-20250514 cot "standard (4 options)" --batch --run-id 0
 
 questions_selected = 10 # set to 0 to use all questions, or set to a positive integer to limit the number of questions processed
-if_max_tokens = True
-MAX_TOKENS = 2048  # Set to 0 to disable max tokens, or -1 to turn on dynamic thinking;
+MAX_TOKENS = 4096
 if_thinking = "enabled"
-BUDGET_TOKENS = 1024  # Set to 0 to disable thinking, or -1 to turn on dynamic thinking; must be less than MAX_TOKENS
+BUDGET_TOKENS = 2048  # Set to 0 to disable thinking, or -1 to turn on dynamic thinking; must be less than MAX_TOKENS
 calculate_cost = True # whether to calculate cost based on token usage; prints cost summary at the end
 
 import re
@@ -540,7 +539,7 @@ def save_summary_to_csv(
     
     row = [
         f"{model}{batch_suffix}",
-        max_tokens if if_max_tokens else "N/A",
+        max_tokens,
         budget_tokens if if_thinking == "enabled" else "N/A",
         num_questions,
         total_input_tokens,

@@ -49,7 +49,7 @@ def run_claude():
     for run_id in range(num_runs):
         print(f"[Claude] Starting run {run_id}...")
         result = subprocess.run(
-            ["python", "infer/infer_claude.py", anthropic_model, "cot", "standard (4 options)", f"--run-id {run_id}"],
+            ["python", "infer/infer_claude_batch.py", anthropic_model, "cot", "standard (4 options)", f"--run-id {run_id}"],
             capture_output=True,
             text=True
         )
