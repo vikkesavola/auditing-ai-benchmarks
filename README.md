@@ -11,11 +11,11 @@
 - setting max_output_tokens causes problems with complex tasks (doesn't always get a response)
 
 ## infer_gemini.py
-- models: gemini-2.5-pro and gemini-2.5-flash for example
+- models: gemini-2.5-pro and gemini-2.5-flash
 - thinking budget can be set
 
 ## infer_claude.py
-- models: claude-opus-4-20250514 and claude-sonnet-4-20250514 for example
+- models: claude-opus-4-20250514 and claude-sonnet-4-20250514
 - thinking budget & max tokens can be set
 
 # per-question accuracy
@@ -51,7 +51,5 @@
 - batch mode works
 
 ## Anthropic models
-- infer_claude.py normal mode, infer_claude_batch.py work in progress but supports batch mode
-
-# Notes:
-- Claude inference script hasn't been tested (no free plan, $5 minimum)
+- claude sonnet 4 cheaper than opus 4
+- batch mode works for infer_claude_batch.py

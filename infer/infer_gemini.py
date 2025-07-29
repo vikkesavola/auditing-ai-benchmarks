@@ -2,8 +2,8 @@
 # Example: python infer/infer_gemini.py gemini-2.5-flash cot "standard (4 options)" --batch --run-id 0
 # Models: gemini-2.5-pro, gemini-2.5-flash
 
-questions_selected = 10 # set to 0 to use all questions, or set to a positive integer to limit the number of questions processed
-calculate_cost = True # whether to calculate cost based on token usage; prints cost summary at the end
+questions_selected = 1 # set to 0 to use all questions, or set to a positive integer to limit the number of questions processed
+calculate_cost = False # whether to calculate cost based on token usage; prints cost summary at the end
 THINKING_BUDGET = 2048  # Set to 0 to disable thinking, or -1 to turn on dynamic thinking
 
 import re

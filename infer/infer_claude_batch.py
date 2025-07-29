@@ -2,11 +2,12 @@
 # Usage: python infer/infer_claude_batch.py [MODEL] [MODE] [SETTING] [--batch] [--run-id <number>]
 # Example: python infer/infer_claude_batch.py claude-sonnet-4-20250514 cot "standard (4 options)" --batch --run-id 0
 
-questions_selected = 1 # set to 0 to use all questions, or set to a positive integer to limit the number of questions processed
-if_max_tokens = False
+questions_selected = 10 # set to 0 to use all questions, or set to a positive integer to limit the number of questions processed
+if_max_tokens = True
 MAX_TOKENS = 2048  # Set to 0 to disable max tokens, or -1 to turn on dynamic thinking;
-if_thinking = "enabled"  # Set to "disabled" to disable thinking
-BUDGET_TOKENS = 3 * 2048  # Set to 0 to disable thinking, or -1 to turn on dynamic thinking; must be less than MAX_TOKENS
+if_thinking = "enabled"
+BUDGET_TOKENS = 1024  # Set to 0 to disable thinking, or -1 to turn on dynamic thinking; must be less than MAX_TOKENS
+calculate_cost = True # whether to calculate cost based on token usage; prints cost summary at the end
 
 import re
 import ast
@@ -127,7 +128,7 @@ def load_model(model_name="Claude", base_url="", api_key="", model="claude-sonne
     model_components['model_name'] = model_name
     model_components['model'] = model
     model_components['base_url'] = base_url
-    model_components['api_key'] = api_key
+    model_components['api_key'] = API_KEY
     return model_components
 
 def encode_pil_image(pil_image):
@@ -157,6 +158,7 @@ def make_interleave_content(texts_or_image_paths):
             })
     return content
 
+
 def prepare_batch_request(data, custom_id, model, max_tokens=MAX_TOKENS):
     """Prepare a single batch request from data"""
     if SETTING in ['standard (10 options)', 'standard (4 options)']:
@@ -171,15 +173,12 @@ def prepare_batch_request(data, custom_id, model, max_tokens=MAX_TOKENS):
     # Create the message content
     content = make_interleave_content([prompt, *images])
     
-    # Build the batch request
+    # Build the batch request according to Claude's batch API format
     batch_request = {
         "custom_id": custom_id,
-        "method": "POST",
-        "url": "/v1/messages",
-        "body": {
+        "params": {
             "model": model,
             "max_tokens": max_tokens,
-            "temperature": 1.0,
             "messages": [
                 {
                     "role": "user",
@@ -191,7 +190,7 @@ def prepare_batch_request(data, custom_id, model, max_tokens=MAX_TOKENS):
     
     # Add thinking parameters if enabled
     if if_thinking == "enabled":
-        batch_request["body"]["thinking"] = {
+        batch_request["params"]["thinking"] = {
             "type": if_thinking,
             "budget_tokens": BUDGET_TOKENS
         }
@@ -218,112 +217,219 @@ def submit_batch(client, batch_file_path):
     """Submit the batch file to Claude's batch API"""
     print("Uploading batch file...")
     
-    # Upload the batch file
-    with open(batch_file_path, 'rb') as f:
-        batch_input_file = client.files.create(
-            file=f,
-            purpose='batch'
+    try:
+        # Read the batch requests from file
+        batch_requests = []
+        with open(batch_file_path, 'r', encoding='utf-8') as f:
+            for line in f:
+                batch_requests.append(json.loads(line))
+        
+        # Create the batch using the messages.batches API
+        batch = client.messages.batches.create(
+            requests=batch_requests
         )
-    
-    print(f"Batch file uploaded with ID: {batch_input_file.id}")
-    
-    # Create the batch
-    batch = client.batches.create(
-        input_file_id=batch_input_file.id,
-        endpoint="/v1/messages",
-        completion_window="24h"
-    )
-    
-    print(f"Batch created with ID: {batch.id}")
-    return batch
+        
+        print(f"Batch created with ID: {batch.id}")
+        return batch
+        
+    except AttributeError as e:
+        print(f"API method not available: {e}")
+        print("This might indicate that:")
+        print("1. You need to update your anthropic library: pip install --upgrade anthropic")
+        print("2. The batch API might not be available in your region/account")
+        print("3. The API structure has changed")
+        raise
+    except Exception as e:
+        print(f"Error creating batch: {e}")
+        raise
 
 def wait_for_batch_completion(client, batch_id, check_interval=30):
     """Wait for batch to complete and return the result"""
     print(f"Waiting for batch {batch_id} to complete...")
     
     while True:
-        batch = client.batches.retrieve(batch_id)
-        
-        if batch.status == "completed":
-            print("Batch completed successfully!")
-            return batch
-        elif batch.status == "failed":
-            print(f"Batch failed with error: {batch.errors}")
-            raise Exception(f"Batch failed: {batch.errors}")
-        elif batch.status == "cancelled":
-            print("Batch was cancelled")
-            raise Exception("Batch was cancelled")
-        
-        print(f"Batch status: {batch.status}. Checking again in {check_interval} seconds...")
-        time.sleep(check_interval)
+        try:
+            batch = client.messages.batches.retrieve(batch_id)
+            
+            if batch.processing_status == "ended":
+                print("Batch completed successfully!")
+                return batch
+            elif batch.processing_status == "failed":
+                print(f"Batch failed")
+                raise Exception(f"Batch failed")
+            elif batch.processing_status == "cancelled":
+                print("Batch was cancelled")
+                raise Exception("Batch was cancelled")
+            
+            print(f"Batch status: {batch.processing_status}. Checking again in {check_interval} seconds...")
+            time.sleep(check_interval)
+            
+        except AttributeError as e:
+            print(f"Error retrieving batch status: {e}")
+            print("The batch API methods might not be available in your version of the anthropic library")
+            raise
 
 def process_batch_results(client, batch, dataset):
     """Process the results from a completed batch"""
     global total_input_tokens, total_output_tokens
     
-    # Download the output file
-    output_file_id = batch.output_file_id
-    output_file = client.files.content(output_file_id)
-    
-    # Parse the results
-    results = []
-    output_lines = output_file.decode('utf-8').strip().split('\n')
-    
-    # Create a mapping from custom_id to dataset index
-    custom_id_to_index = {}
-    for i, line in enumerate(output_lines):
-        result = json.loads(line)
-        custom_id = result['custom_id']
-        request_index = int(custom_id.split('_')[1])
-        custom_id_to_index[custom_id] = request_index
-    
-    # Process results in original order
-    results = [None] * len(dataset)
-    
-    for line in output_lines:
-        result = json.loads(line)
-        custom_id = result['custom_id']
-        request_index = int(custom_id.split('_')[1])
+    try:
+        # Use the client's built-in results method instead of manual HTTP request
+        print("Processing batch results...")
         
-        if result.get('response'):
-            response_data = result['response']
-            
-            # Extract token usage
-            if 'usage' in response_data:
-                usage = response_data['usage']
-                total_input_tokens += usage.get('input_tokens', 0)
-                total_output_tokens += usage.get('output_tokens', 0)
-            
-            # Extract the actual response content
-            if 'content' in response_data:
-                content = response_data['content']
-                if isinstance(content, list):
-                    response_text = "".join(block.get("text", "") for block in content if block.get("type") == "text")
-                else:
-                    response_text = str(content)
-            else:
-                response_text = str(response_data)
+        # Create a mapping from custom_id to dataset index
+        results = [None] * len(dataset)
+        
+        # Use the client's results method which handles authentication automatically
+        for result in client.messages.batches.results(batch.id):
+            try:
+                custom_id = result.custom_id
+                request_index = int(custom_id.split('_')[1])
                 
-            results[request_index] = (response_text, dataset[request_index])
-        else:
-            # Handle error case
-            error_msg = result.get('error', {}).get('message', 'Unknown error')
-            results[request_index] = ({"error": error_msg}, dataset[request_index])
+                if result.result.type == 'succeeded':
+                    message = result.result.message
+                    
+                    # Extract token usage
+                    if hasattr(message, 'usage'):
+                        usage = message.usage
+                        total_input_tokens += getattr(usage, 'input_tokens', 0)
+                        total_output_tokens += getattr(usage, 'output_tokens', 0)
+                    
+                    # Extract the actual response content
+                    if hasattr(message, 'content') and message.content:
+                        response_text = "".join(block.text for block in message.content if hasattr(block, 'text'))
+                    else:
+                        response_text = str(message)
+                        
+                    results[request_index] = (response_text, dataset[request_index])
+                else:
+                    # Handle error cases
+                    error_msg = getattr(result.result, 'error', {})
+                    if hasattr(error_msg, 'message'):
+                        error_text = error_msg.message
+                    else:
+                        error_text = f"Request failed with type: {result.result.type}"
+                    results[request_index] = ({"error": error_text}, dataset[request_index])
+                    
+            except Exception as e:
+                print(f"Error processing result for {result.custom_id}: {e}")
+                continue
+        
+        # Filter out None results (in case some failed to process)
+        results = [r for r in results if r is not None]
+        
+        if not results:
+            raise Exception("No results were successfully processed")
+        
+        return results
+        
+    except Exception as e:
+        print(f"Error processing batch results: {e}")
+        # Fallback to manual HTTP request with proper headers
+        print("Trying fallback method with manual HTTP request...")
+        return process_batch_results_fallback(batch, dataset)
+
+def process_batch_results_fallback(batch, dataset):
+    """Fallback method to process batch results with manual HTTP request"""
+    global total_input_tokens, total_output_tokens
     
-    return results
+    try:
+        # Make authenticated request to results URL
+        headers = {
+            'x-api-key': API_KEY,
+            'anthropic-version': '2023-06-01'
+        }
+        
+        results_response = requests.get(batch.results_url, headers=headers)
+        results_response.raise_for_status()
+        
+        results_lines = results_response.text.strip().split('\n')
+        
+        # Create a mapping from custom_id to dataset index
+        results = [None] * len(dataset)
+        
+        for line_num, line in enumerate(results_lines):
+            if not line.strip():
+                continue
+                
+            try:
+                result = json.loads(line)
+                
+                # Debug: Print the first few results to understand the structure
+                if line_num < 2:
+                    print(f"Debug - Result {line_num} structure: {list(result.keys())}")
+                
+                # Check if this is the expected format
+                if 'custom_id' not in result:
+                    print(f"Warning: Line {line_num} missing 'custom_id'. Keys: {list(result.keys())}")
+                    print(f"Full result: {result}")
+                    continue
+                
+                custom_id = result['custom_id']
+                request_index = int(custom_id.split('_')[1])
+                
+                # Check if 'result' field exists
+                if 'result' not in result:
+                    print(f"Warning: Line {line_num} missing 'result' field. Keys: {list(result.keys())}")
+                    continue
+                
+                result_data = result['result']
+                
+                if result_data['type'] == 'succeeded':
+                    message = result_data['message']
+                    
+                    # Extract token usage
+                    if 'usage' in message:
+                        usage = message['usage']
+                        total_input_tokens += usage.get('input_tokens', 0)
+                        total_output_tokens += usage.get('output_tokens', 0)
+                    
+                    # Extract the actual response content
+                    if 'content' in message:
+                        content = message['content']
+                        if isinstance(content, list):
+                            response_text = "".join(block.get("text", "") for block in content if block.get("type") == "text")
+                        else:
+                            response_text = str(content)
+                    else:
+                        response_text = str(message)
+                        
+                    results[request_index] = (response_text, dataset[request_index])
+                else:
+                    # Handle error cases
+                    error_msg = result_data.get('error', {}).get('message', f"Request failed with type: {result_data['type']}")
+                    results[request_index] = ({"error": error_msg}, dataset[request_index])
+                    
+            except json.JSONDecodeError as e:
+                print(f"Error parsing JSON on line {line_num}: {e}")
+                print(f"Line content: {line}")
+                continue
+            except Exception as e:
+                print(f"Error processing line {line_num}: {e}")
+                print(f"Line content: {line}")
+                continue
+        
+        # Filter out None results (in case some failed to process)
+        results = [r for r in results if r is not None]
+        
+        return results
+        
+    except Exception as e:
+        print(f"Error in fallback processing: {e}")
+        raise
+
 
 def request_claude(prompt, max_tokens=MAX_TOKENS, api_key="", model="claude-sonnet-4-20250514"):
     """Make a single request to Claude"""
     global total_input_tokens, total_output_tokens
     
-    client = anthropic.Anthropic(api_key=api_key)
+    client = anthropic.Anthropic(api_key=API_KEY)
     
     try:
         # Build the request
         request_params = {
             "model": model,
             "max_tokens": max_tokens,
-            "temperature": 1.0,
             "messages": [
                 {
                     "role": "user",
@@ -370,10 +476,10 @@ def infer(prompts, max_tokens=MAX_TOKENS, **kwargs):
             # Handle images + text
             prompt, images = prompts['prompt'], prompts['images']
             content = make_interleave_content([prompt, *images])
-            response = request_claude(content, max_tokens=max_tokens, api_key=api_key, model=model)
+            response = request_claude(content, max_tokens=max_tokens, api_key=API_KEY, model=model)
         else:
             # Handle text only
-            response = request_claude(prompts, max_tokens=max_tokens, api_key=api_key, model=model)
+            response = request_claude(prompts, max_tokens=max_tokens, api_key=API_KEY, model=model)
             
         return response
         
@@ -426,7 +532,7 @@ def save_summary_to_csv(
         output_cost = total_output_tokens * pricing.get("output", 0)
     
     total_cost = input_cost + output_cost
-    avg_cost_per_question = total_cost / num_questions
+    avg_cost_per_question = total_cost / num_questions if num_questions > 0 else 0
     est_cost_1730 = avg_cost_per_question * 1730
     est_cost_10x = est_cost_1730 * 10
 
@@ -629,6 +735,15 @@ def run_individual_processing():
 def main():
     print(f"Running with MODEL={MODEL}, MODE={MODE}, SETTING={SETTING}")
     print(f"Batch processing: {'ENABLED' if USE_BATCH else 'DISABLED'}")
+    
+    # Validate API key
+    if not API_KEY:
+        print("ERROR: ANTHROPIC_API_KEY not found in environment variables")
+        print("Please check your .env file and ensure it contains: ANTHROPIC_API_KEY=your_key_here")
+        return
+    
+    # Create output directory if it doesn't exist
+    os.makedirs('./output', exist_ok=True)
     
     if USE_BATCH:
         run_batch_processing()

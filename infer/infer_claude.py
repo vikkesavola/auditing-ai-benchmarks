@@ -2,11 +2,11 @@
 # Usage: python infer/infer_claude.py [MODEL] [MODE] [SETTING]
 # Example: python infer/infer_claude.py claude-sonnet-4-20250514 cot "standard (4 options)"
 
-questions_selected = 30 # set to 0 to use all questions, or set to a positive integer to limit the number of questions processed
+questions_selected = 1 # set to 0 to use all questions, or set to a positive integer to limit the number of questions processed
 if_max_tokens = False
 MAX_TOKENS = 4096  # Set to 0 to disable max tokens, or -1 to turn on dynamic thinking;
 if_thinking = "enabled"  # Set to "disabled" to disable thinking
-BUDGET_TOKENS = 3 * 2048  # Set to 0 to disable thinking, or -1 to turn on dynamic thinking; must be less than MAX_TOKENS
+BUDGET_TOKENS = 1024  # Set to 0 to disable thinking, or -1 to turn on dynamic thinking; must be less than MAX_TOKENS
 
 import re
 import ast
@@ -106,7 +106,7 @@ def load_model(model_name="Claude", base_url="", api_key="", model="claude-sonne
     model_components['api_key'] = api_key
     return model_components
 
-# Request without images
+# request without images
 def request(prompt, timeout=120, max_tokens=MAX_TOKENS, base_url="", api_key="", model="claude-sonnet-4-20250514", model_name=None):
     global total_input_tokens, total_output_tokens
     client = anthropic.Anthropic(api_key=api_key)
@@ -125,8 +125,9 @@ def request(prompt, timeout=120, max_tokens=MAX_TOKENS, base_url="", api_key="",
     total_input_tokens += input_tokens
     total_output_tokens += output_tokens
 
-    return {"choices": [{"message": {"content": "".join(block["text"] for block in response.content if block["type"] == "text")}}]}
-
+    # Extract only the final text blocks
+    final_text = "".join(getattr(block, 'text', '') for block in response.content if block.type == 'text')
+    return {"choices": [{"message": {"content": final_text}}]}
 
 def encode_pil_image(pil_image):
     # Create a byte stream object
@@ -179,30 +180,41 @@ def request_with_images(texts_or_image_paths, timeout=60, max_tokens=MAX_TOKENS,
     total_input_tokens += input_tokens
     total_output_tokens += output_tokens
 
-    return {"choices": [{"message": {"content": "".join(block["text"] for block in response.content if block["type"] == "text")}}]}
+    final_text = "".join(getattr(block, 'text', '') for block in response.content if block.type == 'text')
+    return {"choices": [{"message": {"content": final_text}}]}
     
-
+    
 def infer(prompts, max_tokens=MAX_TOKENS, use_vllm=False, **kwargs):
     model = kwargs.get('model')
-    base_url = kwargs.get('base_url')
+    base_url = kwargs.get('base_url')  # ignored unless using proxy
     api_key = kwargs.get('api_key')
     model_name = kwargs.get('model_name', None)
-    
+
     if isinstance(prompts, list):
         prompts = prompts[0]
-    
+
     try:
         if isinstance(prompts, dict) and 'images' in prompts:
-            prompts, images = prompts['prompt'], prompts['images']
-            response_tmp = request_with_images([prompts, *images], max_tokens=max_tokens, api_key=api_key, model=model)
-
-            response = response_tmp["choices"][0]["message"]["content"]
+            prompt_text = prompts['prompt']
+            images = prompts['images']
+            response_tmp = request_with_images([prompt_text, *images], max_tokens=max_tokens, api_key=api_key, model=model)
         else:
-            response = request(prompts, base_url=base_url, api_key=api_key, model=model, model_name=model_name)["choices"][0]["message"]["content"]
+            # Text-only prompt
+            response_tmp = request(prompts, base_url=base_url, api_key=api_key, model=model, model_name=model_name)
+
+        # Claude's `Message` object has `.content` that's a list of blocks
+        if hasattr(response_tmp, "content"):
+            response = "".join(getattr(block, "text", "") for block in response_tmp.content)
+        elif hasattr(response_tmp, "completion"):  # older Claude format
+            response = response_tmp.completion
+        else:
+            response = str(response_tmp)
+
     except Exception as e:
-        response = {"error": str(e)}
-    
+        response = f"error: {str(e)}"
+
     return response
+
 
 def process_prompt(data, model_components):
     if SETTING in ['standard (10 options)', 'standard (4 options)']:
