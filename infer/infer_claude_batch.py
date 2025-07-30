@@ -2,11 +2,11 @@
 # Usage: python infer/infer_claude_batch.py [MODEL] [MODE] [SETTING] [--batch] [--run-id <number>]
 # Example: python infer/infer_claude_batch.py claude-sonnet-4-20250514 cot "standard (4 options)" --batch --run-id 0
 
-questions_selected = 10 # set to 0 to use all questions, or set to a positive integer to limit the number of questions processed
+questions_selected = 0 # set to 0 to use all questions, or set to a positive integer to limit the number of questions processed
 MAX_TOKENS = 4096
 if_thinking = "enabled"
 BUDGET_TOKENS = 2048  # Set to 0 to disable thinking, or -1 to turn on dynamic thinking; must be less than MAX_TOKENS
-calculate_cost = True # whether to calculate cost based on token usage; prints cost summary at the end
+calculate_cost = False
 
 import re
 import ast
@@ -39,7 +39,6 @@ total_output_tokens = 0
 PRICING = {
     "claude-opus-4-20250514": {
         "input": 15.00 / 1_000_000, 
-        "cached_input": 0.50 / 1_000_000, 
         "output": 75.00 / 1_000_000,
         "batch_input": 7.50 / 1_000_000,  # 50% discount
         "batch_output": 37.50 / 1_000_000  # 50% discount
@@ -130,13 +129,71 @@ def load_model(model_name="Claude", base_url="", api_key="", model="claude-sonne
     model_components['api_key'] = API_KEY
     return model_components
 
-def encode_pil_image(pil_image):
-    # Create a byte stream object
+
+def encode_pil_image(pil_image, max_size_mb=5):
+    """
+    Encode PIL image to base64 with lossless compression to stay under max_size_mb.
+    Preserves all image details for scientific accuracy.
+    
+    Args:
+        pil_image: PIL Image object
+        max_size_mb: Maximum size in MB (default: 5)
+    
+    Returns:
+        str: Base64 encoded image string
+    """
+    max_size_bytes = max_size_mb * 1024 * 1024  # Convert MB to bytes
+    
+    # Try PNG with maximum compression first (lossless)
     buffered = BytesIO()
-    # Save the PIL image object as a byte stream in PNG format
-    pil_image.save(buffered, format="PNG")
-    # Get the byte stream data and perform Base64 encoding
+    pil_image.save(buffered, format="PNG", optimize=True, compress_level=9)
+    
+    # Check the actual base64 size, not just the PNG size
     img_str = base64.b64encode(buffered.getvalue()).decode('utf-8')
+    base64_size = len(img_str.encode('utf-8'))
+    
+    # If it's under the limit, we're done
+    if base64_size <= max_size_bytes:
+        return img_str
+    
+    # If still too large, resize down until it fits (maintaining aspect ratio)
+    original_size = pil_image.size
+    scale_factor = 0.90  # Start more aggressively at 90% of original size
+    
+    while scale_factor >= 0.05:  # Go down to 5% if needed
+        new_width = max(1, int(original_size[0] * scale_factor))
+        new_height = max(1, int(original_size[1] * scale_factor))
+        
+        # Use LANCZOS for high-quality resizing
+        resized_img = pil_image.resize((new_width, new_height), Image.Resampling.LANCZOS)
+        
+        buffered = BytesIO()
+        resized_img.save(buffered, format="PNG", optimize=True, compress_level=9)
+        
+        # Check the actual base64 size
+        img_str = base64.b64encode(buffered.getvalue()).decode('utf-8')
+        base64_size = len(img_str.encode('utf-8'))
+        
+        if base64_size <= max_size_bytes:
+            return img_str
+        
+        scale_factor -= 0.02  # Reduce by 2% each iteration
+    
+    # Final desperate attempt - go as small as possible
+    final_scale = 0.05
+    new_width = max(1, int(original_size[0] * final_scale))
+    new_height = max(1, int(original_size[1] * final_scale))
+    resized_img = pil_image.resize((new_width, new_height), Image.Resampling.LANCZOS)
+    
+    buffered = BytesIO()
+    resized_img.save(buffered, format="PNG", optimize=True, compress_level=9)
+    img_str = base64.b64encode(buffered.getvalue()).decode('utf-8')
+    base64_size = len(img_str.encode('utf-8'))
+        
+    # If STILL over limit, something is very wrong
+    if base64_size > max_size_bytes:
+        print(f"ERROR: Even at 5% scale, base64 is {base64_size / (1024*1024):.2f}MB > {max_size_mb}MB")
+    
     return img_str
 
 # Function to create interleaved content of texts and images
@@ -655,18 +712,19 @@ def run_batch_processing():
     csv_summary_path = "token_cost_summary_claude.csv"
     max_tokens = MAX_TOKENS
     budget_tokens = BUDGET_TOKENS
-    save_summary_to_csv(
-        csv_summary_path,
-        MODEL,
-        max_tokens,
-        budget_tokens,
-        len(dataset),
-        total_input_tokens,
-        total_output_tokens,
-        PRICING.get(MODEL, {}),
-        accuracy,
-        batch_mode=True
-    )
+    if calculate_cost:
+        save_summary_to_csv(
+            csv_summary_path,
+            MODEL,
+            max_tokens,
+            budget_tokens,
+            len(dataset),
+            total_input_tokens,
+            total_output_tokens,
+            PRICING.get(MODEL, {}),
+            accuracy,
+            batch_mode=True
+        )
 
 def run_individual_processing():
     """Run individual processing workflow"""

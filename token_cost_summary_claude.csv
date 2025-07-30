@@ -1,3 +1,4 @@
 model,max_tokens,budget_tokens,num_questions,total_input_tokens,total_output_tokens,avg_cost_per_question,estimated_cost_1730,estimated_cost_10x,accuracy,processing_mode
 claude-sonnet-4-20250514_batch,2048,1024,10,4869,8034,0.00676,11.6876,116.8762,0.6,batch
 claude-sonnet-4-20250514_batch,4096,2048,10,4869,7766,0.00655,11.3399,113.3989,0.6,batch
+claude-sonnet-4-20250514_batch,4096,2048,30,24514,28998,0.00848,14.6621,146.6210,0.8,batch

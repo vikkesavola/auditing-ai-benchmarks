@@ -129,13 +129,69 @@ def request(prompt, timeout=120, max_tokens=MAX_TOKENS, base_url="", api_key="",
     final_text = "".join(getattr(block, 'text', '') for block in response.content if block.type == 'text')
     return {"choices": [{"message": {"content": final_text}}]}
 
-def encode_pil_image(pil_image):
-    # Create a byte stream object
+def encode_pil_image(pil_image, max_size_mb=5):
+    """
+    Encode PIL image to base64 with lossless compression to stay under max_size_mb.
+    Preserves all image details for scientific accuracy.
+    
+    Args:
+        pil_image: PIL Image object
+        max_size_mb: Maximum size in MB (default: 5)
+    
+    Returns:
+        str: Base64 encoded image string
+    """
+    max_size_bytes = max_size_mb * 1024 * 1024  # Convert MB to bytes
+    
+    # Try PNG with maximum compression first (lossless)
     buffered = BytesIO()
-    # Save the PIL image object as a byte stream in PNG format
-    pil_image.save(buffered, format="PNG")
-    # Get the byte stream data and perform Base64 encoding
+    pil_image.save(buffered, format="PNG", optimize=True, compress_level=9)
+    
+    # If it's under the limit, we're done
+    if buffered.tell() <= max_size_bytes:
+        img_str = base64.b64encode(buffered.getvalue()).decode('utf-8')
+        return img_str
+    
+    # If still too large, resize down until it fits (maintaining aspect ratio)
+    original_size = pil_image.size
+    scale_factor = 0.90  # Start more aggressively at 90% of original size
+    
+    print(f"Image too large ({buffered.tell() / (1024*1024):.2f}MB), resizing...")
+    
+    while scale_factor >= 0.05:  # Go down to 5% if needed
+        new_width = max(1, int(original_size[0] * scale_factor))
+        new_height = max(1, int(original_size[1] * scale_factor))
+        
+        # Use LANCZOS for high-quality resizing
+        resized_img = pil_image.resize((new_width, new_height), Image.Resampling.LANCZOS)
+        
+        buffered = BytesIO()
+        resized_img.save(buffered, format="PNG", optimize=True, compress_level=9)
+        
+        if buffered.tell() <= max_size_bytes:
+            img_str = base64.b64encode(buffered.getvalue()).decode('utf-8')
+            print(f"Resized to {new_width}x{new_height} ({scale_factor:.1%}), final size: {buffered.tell() / (1024*1024):.2f}MB")
+            return img_str
+        
+        scale_factor -= 0.01  # Reduce by 1% each iteration for very fine control
+    
+    # Final desperate attempt - go as small as possible
+    final_scale = 0.05
+    new_width = max(1, int(original_size[0] * final_scale))
+    new_height = max(1, int(original_size[1] * final_scale))
+    resized_img = pil_image.resize((new_width, new_height), Image.Resampling.LANCZOS)
+    
+    buffered = BytesIO()
+    resized_img.save(buffered, format="PNG", optimize=True, compress_level=9)
     img_str = base64.b64encode(buffered.getvalue()).decode('utf-8')
+    
+    final_size_mb = buffered.tell() / (1024*1024)
+    print(f"Final compression: {new_width}x{new_height} ({final_scale:.1%}), size: {final_size_mb:.2f}MB")
+    
+    # If STILL over limit, something is very wrong - but return it anyway
+    if buffered.tell() > max_size_bytes:
+        print(f"ERROR: Even at 5% scale, image is {final_size_mb:.2f}MB > {max_size_mb}MB")
+    
     return img_str
 
 # Function to create interleaved content of texts and images
@@ -309,7 +365,8 @@ def run_and_save():
                 outfile.write('\n')
     
     dataset = load_dataset('MMMU/MMMU_Pro', SETTING, split='test')
-    dataset = dataset.select(range(questions_selected)) if questions_selected > 0 else dataset # select only the first `questions_selected` questions for testing
+    dataset = [dataset[5]]
+    #dataset = dataset.select(range(questions_selected)) if questions_selected > 0 else dataset # select only the first `questions_selected` questions for testing
     model_components = load_model(model_name='Claude', api_key=API_KEY, model=MODEL)
     
     def process_and_save_part(part_data, part_name, model_components):

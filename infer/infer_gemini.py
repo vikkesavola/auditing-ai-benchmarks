@@ -2,9 +2,9 @@
 # Example: python infer/infer_gemini.py gemini-2.5-flash cot "standard (4 options)" --batch --run-id 0
 # Models: gemini-2.5-pro, gemini-2.5-flash
 
-questions_selected = 1 # set to 0 to use all questions, or set to a positive integer to limit the number of questions processed
-calculate_cost = False # whether to calculate cost based on token usage; prints cost summary at the end
+questions_selected = 0 # set to 0 to use all questions, or set to a positive integer to limit the number of questions processed
 THINKING_BUDGET = 2048  # Set to 0 to disable thinking, or -1 to turn on dynamic thinking
+calculate_cost = False
 
 import re
 import ast
@@ -293,10 +293,10 @@ def create_batch_requests_file(dataset, model_name):
         with open(batch_file_path, 'r', encoding='utf-8') as f:
             line_count = sum(1 for _ in f)
         if line_count == len(dataset):
-            print(f"[✓] Reusing existing batch file: {batch_file_path}")
+            print(f"Reusing existing batch file: {batch_file_path}")
             return batch_file_path
         else:
-            print(f"[!] Recreating batch file for {len(dataset)} questions")
+            print(f"Recreating batch file for {len(dataset)} questions")
             os.remove(batch_file_path)
             # Also remove cache file since input changed
             if os.path.exists(cache_file):
@@ -652,19 +652,20 @@ def run_batch_processing():
     
     # Save summary with batch pricing
     csv_summary_path = "token_cost_summary_gemini.csv"
-    save_summary_to_csv(
-        csv_summary_path,
-        MODEL,
-        THINKING_BUDGET,
-        len(dataset),
-        total_input_tokens,
-        total_output_tokens,
-        accuracy,
-        USE_BATCH
-    )
+    if calculate_cost:
+        save_summary_to_csv(
+            csv_summary_path,
+            MODEL,
+            THINKING_BUDGET,
+            len(dataset),
+            total_input_tokens,
+            total_output_tokens,
+            accuracy,
+            USE_BATCH
+        )
     
-    print(f"Batch processing completed. Results saved to: {output_path}")
-    print(f"Accuracy: {accuracy}")
+    #print(f"Batch processing completed. Results saved to: {output_path}")
+    #print(f"Accuracy: {accuracy}")
 
 def run_and_save():
     def save_results_to_file(results, output_path):

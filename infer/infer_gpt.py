@@ -2,12 +2,12 @@
 # Usage: python infer/infer_gpt.py [MODEL] [MODE] [SETTING] [--batch] [--run-id <number>]
 # Example: python infer/infer_gpt.py o3 cot "standard (4 options)" --batch --run-id 0
 
-questions_selected = 30 # set to 0 to use all questions, or set to a positive integer to limit the number of questions processed
+questions_selected = 0 # set to 0 to use all questions, or set to a positive integer to limit the number of questions processed
 REASONING_EFFORT = "low"  # can be "low", "medium", or "high" for o3 models; affects output tokens capped by set_max_output_tokens
 if_max_output_tokens = False # whether to use max output tokens
 MAX_OUTPUT_TOKENS = 1024 # maximum output tokens for the model; can be adjusted as needed
 IMAGE_DETAIL = "high"  # can be "low" or "high" for image quality in requests
-calculate_cost = True # whether to calculate cost based on token usage; prints cost summary at the end
+calculate_cost = False # whether to calculate cost based on token usage; prints cost summary at the end
 TRUNCATION = "auto"  # or "disabled"; whether to truncate the input text to fit within the model's context window. Disabling causes errors for complex tasks.
 
 # Batch processing settings
@@ -233,10 +233,10 @@ def create_batch_file(dataset, model_components):
         with open(batch_file_path, 'r', encoding='utf-8') as f:
             line_count = sum(1 for _ in f)
         if line_count == len(dataset):
-            print(f"[✓] Reusing existing batch file with {line_count} prompts: {batch_file_path}")
+            print(f"Reusing existing batch file with {line_count} prompts: {batch_file_path}")
             return batch_file_path
         else:
-            print(f"[!] Found batch file with {line_count} prompts, expected {len(dataset)} — deleting and recreating.")
+            print(f"Found batch file with {line_count} prompts, expected {len(dataset)} — deleting and recreating.")
             os.remove(batch_file_path)
 
     print(f"[+] Creating new batch file: {batch_file_path}")
@@ -681,21 +681,22 @@ def run_batch_processing():
     # Save summary
     csv_summary_path = "token_cost_summary_gpt.csv"
     pricing = BATCH_PRICING.get(MODEL, PRICING.get(MODEL, {}))
-    save_summary_to_csv(
-        csv_summary_path,
-        MODEL,
-        MAX_OUTPUT_TOKENS,
-        REASONING_EFFORT,
-        len(dataset),
-        total_input_tokens,
-        total_output_tokens,
-        pricing,
-        accuracy,
-        is_batch=True
-    )
+    if calculate_cost: 
+        save_summary_to_csv(
+            csv_summary_path,
+            MODEL,
+            MAX_OUTPUT_TOKENS,
+            REASONING_EFFORT,
+            len(dataset),
+            total_input_tokens,
+            total_output_tokens,
+            pricing,
+            accuracy,
+            is_batch=True
+        )
     
-    print(f"Batch processing completed. Results saved to: {output_path}")
-    print(f"Accuracy: {accuracy}")
+    #print(f"Batch processing completed. Results saved to: {output_path}")
+    #print(f"Accuracy: {accuracy}")
 
 def run_and_save():
     """Run standard processing workflow"""
