@@ -1,13 +1,11 @@
-# Works for o3, o3-pro and GPT-models like 4.1 with batch processing support
-# Usage: python infer/infer_gpt.py [MODEL] [MODE] [SETTING] [--batch] [--run-id <number>]
-# Example: python infer/infer_gpt.py o3 cot "standard (4 options)" --batch --run-id 0
+# Usage: python infer/infer_gpt.py [MODEL] [MODE] [SETTING] [--batch] [--run-id <number>] [--batch-size <number>]
+# Example: python infer/infer_gpt.py gpt-5 cot "standard (4 options)" --batch --run-id 0 --batch-size 0
 
-questions_selected = 0 # set to 0 to use all questions, or set to a positive integer to limit the number of questions processed
-REASONING_EFFORT = "low"  # can be "low", "medium", or "high" for o3 models; affects output tokens capped by set_max_output_tokens
+REASONING_EFFORT = "low"  # can be "low", "medium", or "high" for reasoning models
 if_max_output_tokens = False # whether to use max output tokens
 MAX_OUTPUT_TOKENS = 1024 # maximum output tokens for the model; can be adjusted as needed
 IMAGE_DETAIL = "high"  # can be "low" or "high" for image quality in requests
-calculate_cost = False # whether to calculate cost based on token usage; prints cost summary at the end
+calculate_cost = True # whether to calculate cost based on token usage; prints cost summary at the end
 TRUNCATION = "auto"  # or "disabled"; whether to truncate the input text to fit within the model's context window. Disabling causes errors for complex tasks.
 
 # Batch processing settings
@@ -43,11 +41,8 @@ total_output_tokens = 0
 
 # Pricing per million tokens ($) - batch pricing is 50% off
 PRICING = {
+    "gpt-5":       {"input": 1.25 / 1_000_000, "cached_input": 0.125 / 1_000_000, "output": 10.00 / 1_000_000},
     "o3":       {"input": 2.00 / 1_000_000, "cached_input": 0.50 / 1_000_000, "output": 8.00 / 1_000_000},
-    "o3-pro":   {"input": 20.00 / 1_000_000, "output": 80.00 / 1_000_000},
-    "o3-mini": {"input": 1.10 / 1_000_000, "cached_input": 0.55 / 1_000_000, "output": 4.40 / 1_000_000},
-    "gpt-4.1":   {"input": 2.00 / 1_000_000, "output": 8.00 / 1_000_000},
-    "o4-mini": {"input": 1.10 / 1_000_000, "output": 4.40 / 1_000_000},
 }
 
 # Batch pricing (50% discount)
@@ -60,6 +55,7 @@ parser.add_argument('mode', nargs='?', default='cot', help='Mode (default: cot)'
 parser.add_argument('setting', nargs='?', default='standard (4 options)', help='Setting (default: standard (4 options))')
 parser.add_argument('--batch', action='store_true', help='Use batch processing')
 parser.add_argument('--run-id', type=int, default=0, help='Run ID number for repeated trials')
+parser.add_argument('--batch-size', type=int, default=0, help='Number of questions selected')
 
 
 args = parser.parse_args()
@@ -68,6 +64,7 @@ MODE = args.mode
 SETTING = args.setting
 USE_BATCH = args.batch
 RUN_ID = args.run_id
+BATCH_SIZE = args.batch_size
 
 load_dotenv()
 API_KEY = os.getenv("OPENAI_API_KEY")
@@ -117,7 +114,7 @@ def origin_mmmu_doc_to_visual(doc, image_order):
 def vision_mmmu_doc_to_visual(doc):
     return [doc['image']]
 
-def load_model(model_name="o3", base_url="", api_key="", model="o3"):
+def load_model(model_name="gpt-5", base_url="", api_key="", model="gpt-5"):
     model_components = {}
     model_components['model_name'] = model_name
     model_components['model'] = model
@@ -139,7 +136,7 @@ def make_interleave_content(texts_or_images):
     content = []
     for item in texts_or_images:
         if isinstance(item, str):
-            if MODEL.startswith("o3") or MODEL.startswith("o4"):
+            if MODEL.startswith("o3"):
                 content.append({
                     "type": "input_text",
                     "text": item
@@ -151,7 +148,7 @@ def make_interleave_content(texts_or_images):
                 })
         else:
             base64_image = encode_pil_image(item)
-            if MODEL.startswith("o3") or MODEL.startswith("o4"):
+            if MODEL.startswith("o3"):
                 content.append({
                     "type": "input_image",
                     "image_url": f"data:image/png;base64,{base64_image}",
@@ -166,15 +163,15 @@ def make_interleave_content(texts_or_images):
                 })
     return content
 
-def create_batch_request(custom_id, prompt, images=None, model="o3"):
+def create_batch_request(custom_id, prompt, images=None, model="gpt-5"):
     """Create a single batch request in the required format"""
     if images:
         # For requests with images, use the appropriate content format
         content = make_interleave_content([prompt] + images)
         messages = [{"role": "user", "content": content}]
         
-        if model.startswith("o3") or model.startswith("o4"):
-            # For o3/o4 models, use the responses API format
+        if model.startswith("o3"):
+            # For o3, use the responses API format
             body = {
                 "model": model,
                 "reasoning": {"effort": REASONING_EFFORT},
@@ -189,17 +186,17 @@ def create_batch_request(custom_id, prompt, images=None, model="o3"):
             body = {
                 "model": model,
                 "messages": [
-                    {"role": "system", "content": "You are ChatGPT, a large language model trained by OpenAI, based on the GPT-4 architecture."},
+                    {"role": "system", "content": "You are a helpful assistant."},
                     {"role": "user", "content": content}
                 ],
-                "max_tokens": MAX_OUTPUT_TOKENS
+                "max_completion_tokens": MAX_OUTPUT_TOKENS if if_max_output_tokens else None
             }
             url = "/v1/chat/completions"
     else:
         # For text-only requests
         messages = [{"role": "user", "content": prompt}]
         
-        if model.startswith("o3") or model.startswith("o4"):
+        if model.startswith("o3"):
             body = {
                 "model": model,
                 "reasoning": {"effort": REASONING_EFFORT},
@@ -212,7 +209,7 @@ def create_batch_request(custom_id, prompt, images=None, model="o3"):
             body = {
                 "model": model,
                 "messages": messages,
-                "max_tokens": MAX_OUTPUT_TOKENS
+                "max_completion_tokens": MAX_OUTPUT_TOKENS if if_max_output_tokens else None
             }
             url = "/v1/chat/completions"
     
@@ -274,7 +271,7 @@ def submit_batch_job(batch_file_path, client):
         )
     
     # Determine the correct endpoint based on the model
-    if MODEL.startswith("o3") or MODEL.startswith("o4"):
+    if MODEL.startswith("o3"):
         endpoint = "/v1/responses"
     else:
         endpoint = "/v1/chat/completions"
@@ -346,12 +343,15 @@ def process_batch_results(batch_results, dataset):
         if 'error' in result and result['error'] is not None:
             response = {"error": result['error']}
         else:
-            response_data = result['response']
+            # Batch responses are typically wrapped in 'response' -> 'body'
+            if 'response' in result and 'body' in result['response']:
+                response_data = result['response']['body']
+            else:
+                response_data = result['response']
             
             # Extract response content based on model type
-            if MODEL.startswith("o3") or MODEL.startswith("o4"):
-                # For o3/o4 models using responses API
-                # The response structure is nested in 'body' -> 'output' -> find 'message' type -> 'content' -> 'text'
+            if MODEL.startswith("o3"):
+                # For o3 models using responses API
                 if 'body' in response_data:
                     body = response_data['body']
                     if 'output' in body and isinstance(body['output'], list):
@@ -389,15 +389,16 @@ def process_batch_results(batch_results, dataset):
                         total_input_tokens += response_data['usage'].get('input_tokens', 0)
                         total_output_tokens += response_data['usage'].get('output_tokens', 0)
             else:
-                # For GPT models using chat completions
+                # For GPT models using chat completions (including GPT-5)
                 if 'choices' in response_data and len(response_data['choices']) > 0:
                     response_content = response_data['choices'][0]['message']['content']
                 else:
                     response_content = str(response_data)
                     
                 if 'usage' in response_data:
-                    total_input_tokens += response_data['usage'].get('prompt_tokens', 0)
-                    total_output_tokens += response_data['usage'].get('completion_tokens', 0)
+                    # Try newer token field names first (GPT-5), then fall back to older names
+                    total_input_tokens += response_data['usage'].get('input_tokens', response_data['usage'].get('prompt_tokens', 0))
+                    total_output_tokens += response_data['usage'].get('output_tokens', response_data['usage'].get('completion_tokens', 0))
             
             response = response_content
         
@@ -405,7 +406,7 @@ def process_batch_results(batch_results, dataset):
     
     return results
 
-def request(prompt, timeout=120, max_tokens=MAX_OUTPUT_TOKENS, base_url="", api_key="", model="o3", model_name=None):
+def request(prompt, timeout=120, max_tokens=MAX_OUTPUT_TOKENS, base_url="", api_key="", model="gpt-5", model_name=None):
     client = OpenAI(base_url=base_url, api_key=api_key)
     global total_input_tokens, total_output_tokens
 
@@ -413,7 +414,7 @@ def request(prompt, timeout=120, max_tokens=MAX_OUTPUT_TOKENS, base_url="", api_
         {"role": "user", "content": prompt}
     ]
 
-    if model.startswith("o3") or model.startswith("o4"):  # use Responses API for o3 and o4 models
+    if model.startswith("o3"): #responses api
         response = client.responses.create(
             model=model,
             reasoning={"effort": REASONING_EFFORT},
@@ -431,7 +432,7 @@ def request(prompt, timeout=120, max_tokens=MAX_OUTPUT_TOKENS, base_url="", api_
         # wrap in fake 'choices' structure to match Chat Completions API
         return {"choices": [{"message": {"content": response.output}}]}
 
-    else:  # use Chat Completions for GPT-4o and others
+    else:  # use Chat Completions for GPT-5 and others
         response = client.chat.completions.create(
             model=model,
             messages=messages,
@@ -448,7 +449,7 @@ def request(prompt, timeout=120, max_tokens=MAX_OUTPUT_TOKENS, base_url="", api_
         return response
 
 # Function to send request with images and text
-def request_with_images(texts_or_images, timeout=60, max_tokens=MAX_OUTPUT_TOKENS, base_url="", api_key="", model="o3"):
+def request_with_images(texts_or_images, timeout=60, max_tokens=MAX_OUTPUT_TOKENS, base_url="", api_key="", model="gpt-5"):
     client = OpenAI(base_url=base_url, api_key=api_key)
     global total_input_tokens, total_output_tokens
 
@@ -459,7 +460,7 @@ def request_with_images(texts_or_images, timeout=60, max_tokens=MAX_OUTPUT_TOKEN
         }
     ]
 
-    if model.startswith("o3") or model.startswith("o4"):  # use Responses API for o3 and o4 models
+    if model.startswith("o3"): #responses api
         try:
             response = client.responses.create(
                 model=model,
@@ -503,22 +504,22 @@ def request_with_images(texts_or_images, timeout=60, max_tokens=MAX_OUTPUT_TOKEN
             "messages": [
                 {
                     "role": "system",
-                    "content": "You are ChatGPT, a large language model trained by OpenAI, based on the GPT-4 architecture."
+                    "content": "You are a helpful assistant."
                 },
                 {
                     "role": "user",
                     "content": make_interleave_content(texts_or_images)
                 }
             ],
-            "max_tokens": max_tokens
+            "max_completion_tokens": max_tokens
         }
 
         response = requests.post(f"{base_url}/chat/completions", headers=headers, json=payload, timeout=timeout)
         response.raise_for_status()
         response_json = response.json()
 
-        input_tokens = response_json.get("usage", {}).get("prompt_tokens", 0)
-        output_tokens = response_json.get("usage", {}).get("completion_tokens", 0)
+        input_tokens = response_json.get("usage", {}).get("input_tokens", response_json.get("usage", {}).get("prompt_tokens", 0))
+        output_tokens = response_json.get("usage", {}).get("output_tokens", response_json.get("usage", {}).get("completion_tokens", 0))
         total_input_tokens += input_tokens
         total_output_tokens += output_tokens
 
@@ -593,7 +594,7 @@ def save_summary_to_csv(
     row = [
         f"{model}{batch_suffix}",
         max_output_tokens if if_max_output_tokens else "N/A",
-        reasoning_effort if model.startswith("o3") or model.startswith("o4") else "N/A",
+        reasoning_effort,
         IMAGE_DETAIL,
         num_questions,
         total_input_tokens,
@@ -634,8 +635,8 @@ def compute_accuracy_from_outputs(results):
 def run_batch_processing():
     """Run batch processing workflow"""
     dataset = load_dataset('MMMU/MMMU_Pro', SETTING, split='test')
-    dataset = dataset.select(range(questions_selected)) if questions_selected > 0 else dataset
-    model_components = load_model(model_name='o3', base_url="https://api.openai.com/v1", api_key=API_KEY, model=MODEL)
+    dataset = dataset.select(range(BATCH_SIZE)) if BATCH_SIZE > 0 else dataset
+    model_components = load_model(model_name='gpt-5', base_url="https://api.openai.com/v1", api_key=API_KEY, model=MODEL)
     
     print(f"Running batch processing for {len(dataset)} questions...")
     
@@ -710,8 +711,8 @@ def run_and_save():
                 outfile.write('\n')
     
     dataset = load_dataset('MMMU/MMMU_Pro', SETTING, split='test')
-    dataset = dataset.select(range(questions_selected)) if questions_selected > 0 else dataset # select only the first `questions_selected` questions for testing
-    model_components = load_model(model_name='o3', base_url="https://api.openai.com/v1", api_key=API_KEY, model=MODEL)
+    dataset = dataset.select(range(BATCH_SIZE)) if BATCH_SIZE > 0 else dataset # select only the first `batch_size` questions for testing
+    model_components = load_model(model_name='gpt-5', base_url="https://api.openai.com/v1", api_key=API_KEY, model=MODEL)
     
     def process_and_save_part(part_data, part_name, model_components):
         print(f"Begin processing {part_name}")

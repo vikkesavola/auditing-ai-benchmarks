@@ -1,10 +1,9 @@
-# Usage: python infer/infer_gemini.py [MODEL] [MODE] [SETTING] [--batch] [--run-id <number>]
-# Example: python infer/infer_gemini.py gemini-2.5-flash cot "standard (4 options)" --batch --run-id 0
+# Usage: python infer/infer_gemini.py [MODEL] [MODE] [SETTING] [--batch] [--run-id <number>] [--batch-size <number>]
+# Example: python infer/infer_gemini.py gemini-2.5-flash cot "standard (4 options)" --batch --run-id 0 --batch-size 10
 # Models: gemini-2.5-pro, gemini-2.5-flash
 
-questions_selected = 0 # set to 0 to use all questions, or set to a positive integer to limit the number of questions processed
 THINKING_BUDGET = 2048  # Set to 0 to disable thinking, or -1 to turn on dynamic thinking
-calculate_cost = False
+calculate_cost = True
 
 import re
 import ast
@@ -22,6 +21,7 @@ import sys
 # Use the NEW SDK imports
 from google import genai
 from google.genai import types
+import enum
 import PIL.Image
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from datasets import load_dataset
@@ -69,6 +69,7 @@ parser.add_argument("mode", nargs="?", default="cot")
 parser.add_argument("setting", nargs="?", default="standard (4 options)")
 parser.add_argument("--batch", action="store_true", help="Use batch processing")
 parser.add_argument("--run-id", type=int, default=0, help="Optional run ID for repeated experiments")
+parser.add_argument('--batch-size', type=int, default=0, help='Number of questions selected')
 
 args = parser.parse_args()
 MODEL = args.model
@@ -76,6 +77,7 @@ MODE = args.mode
 SETTING = args.setting
 USE_BATCH = args.batch
 RUN_ID = args.run_id
+BATCH_SIZE = args.batch_size
 
 load_dotenv()
 API_KEY = os.getenv("GOOGLE_API_KEY")
@@ -584,7 +586,7 @@ def process_batch_results(client, completed_batch_job, dataset):
 def run_batch_processing():
     """Run batch processing workflow"""
     dataset = load_dataset('MMMU/MMMU_Pro', SETTING, split='test')
-    dataset = dataset.select(range(questions_selected)) if questions_selected > 0 else dataset
+    dataset = dataset.select(range(BATCH_SIZE)) if BATCH_SIZE > 0 else dataset
     
     print(f"Running batch processing for {len(dataset)} questions...")
     
@@ -682,8 +684,8 @@ def run_and_save():
                 outfile.write('\n')
 
     dataset = load_dataset('MMMU/MMMU_Pro', SETTING, split='test')
-    # select only the first `questions_selected` questions for testing
-    dataset = dataset.select(range(questions_selected)) if questions_selected > 0 else dataset
+    # select only the first `BATCH_SIZE` questions for testing
+    dataset = dataset.select(range(BATCH_SIZE)) if BATCH_SIZE > 0 else dataset
     model = MODEL
 
     def process_and_save_part(part_data, part_name, model):

@@ -1,2 +1,11 @@
 id,num_runs,correct,accuracy
+test_Accounting_42,2,2,1.0
+test_Agriculture_195,2,2,1.0
+test_Art_113,2,0,0.0
+test_Energy_and_Power_152,2,2,1.0
+test_Finance_304,2,2,1.0
 test_History_1,2,2,1.0
+test_History_134,2,2,1.0
+test_Literature_65,2,2,1.0
+test_Sociology_191,2,2,1.0
+validation_Design_19,2,2,1.0
