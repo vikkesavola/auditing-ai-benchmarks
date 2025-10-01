@@ -42,10 +42,10 @@ PRICING = {
         "batch_output": 37.50 / 1_000_000  # 50% discount
     },
     "claude-sonnet-4-5-20250929": {
-        "input": 3.00 / 1_000_000, 
-        "output": 15.00 / 1_000_000,
-        "batch_input": 1.50 / 1_000_000,  # 50% discount
-        "batch_output": 7.50 / 1_000_000  # 50% discount
+        "input": 6.00 / 1_000_000, 
+        "output": 22.50 / 1_000_000,
+        "batch_input": 3.00 / 1_000_000,  # 50% discount
+        "batch_output": 11.25 / 1_000_000  # 50% discount
     },
 }
 
