@@ -1,6 +1,5 @@
-# Available models include claude-opus-4-20250514 and claude-sonnet-4-20250514 (opus more intelligent & better at reasoning).
 # Usage: python infer/infer_claude_batch.py [MODEL] [MODE] [SETTING] [--batch] [--run-id <number>]
-# Example: python infer/infer_claude_batch.py claude-sonnet-4-20250514 cot "standard (4 options)" --batch --run-id 0 --batch-size 10
+# Example: python infer/infer_claude_batch.py claude-sonnet-4-5-20250929 cot "standard (4 options)" --batch --run-id 0 --batch-size 10
 
 MAX_TOKENS = 4096
 if_thinking = "enabled"
@@ -42,7 +41,7 @@ PRICING = {
         "batch_input": 7.50 / 1_000_000,  # 50% discount
         "batch_output": 37.50 / 1_000_000  # 50% discount
     },
-    "claude-sonnet-4-20250514": {
+    "claude-sonnet-4-5-20250929": {
         "input": 3.00 / 1_000_000, 
         "output": 15.00 / 1_000_000,
         "batch_input": 1.50 / 1_000_000,  # 50% discount
@@ -52,7 +51,7 @@ PRICING = {
 
 # Parse command line arguments
 parser = argparse.ArgumentParser(description='Run inference on Claude model with optional batch processing')
-parser.add_argument('model', nargs='?', default='claude-sonnet-4-20250514', help='Model name (default: claude-sonnet-4-20250514)')
+parser.add_argument('model', nargs='?', default='claude-sonnet-4-5-20250929', help='Model name (default: claude-sonnet-4-5-20250929)')
 parser.add_argument('mode', nargs='?', default='cot', help='Mode (default: cot)')
 parser.add_argument('setting', nargs='?', default='standard (4 options)', help='Setting (default: standard (4 options))')
 parser.add_argument('--batch', action='store_true', help='Use batch processing')
@@ -124,7 +123,7 @@ def origin_mmmu_doc_to_visual(doc, image_order):
 def vision_mmmu_doc_to_visual(doc):
     return [doc['image']]
 
-def load_model(model_name="Claude", base_url="", api_key="", model="claude-sonnet-4-20250514"):
+def load_model(model_name="Claude", base_url="", api_key="", model="claude-sonnet-4-5-20250929"):
     model_components = {}
     model_components['model_name'] = model_name
     model_components['model'] = model
@@ -478,7 +477,7 @@ def process_batch_results_fallback(batch, dataset):
         raise
 
 
-def request_claude(prompt, max_tokens=MAX_TOKENS, api_key="", model="claude-sonnet-4-20250514"):
+def request_claude(prompt, max_tokens=MAX_TOKENS, api_key="", model="claude-sonnet-4-5-20250929"):
     """Make a single request to Claude"""
     global total_input_tokens, total_output_tokens
     

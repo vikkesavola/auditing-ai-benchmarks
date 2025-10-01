@@ -5,10 +5,10 @@ from datetime import datetime
 
 google_model = "gemini-2.5-flash"
 openai_model = "gpt-5"
-anthropic_model = "claude-sonnet-4-20250514"
+anthropic_model = "claude-sonnet-4-5-20250929"
 
 num_runs = 2  # Number of runs to execute
-batch_size = 10
+batch_size = 5
 stop_on_failure = False
 
 # Simple status tracking

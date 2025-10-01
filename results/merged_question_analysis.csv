@@ -1,0 +1,6 @@
+id,overall_accuracy,avg_model_accuracy,accuracy_sd,num_models,total_runs,total_correct,gpt_accuracy,gpt_num_runs,gpt_correct,gemini_accuracy,gemini_num_runs,gemini_correct,claude_accuracy,claude_num_runs,claude_correct
+test_Art_113,0.167,0.167,0.289,3,6,1,0,2,0,0.5,2,1,0,2,0
+test_History_1,1,1,0,3,6,6,1,2,2,1,2,2,1,2,2
+test_History_134,1,1,0,3,6,6,1,2,2,1,2,2,1,2,2
+test_Literature_65,1,1,0,3,6,6,1,2,2,1,2,2,1,2,2
+validation_Design_19,1,1,0,3,6,6,1,2,2,1,2,2,1,2,2

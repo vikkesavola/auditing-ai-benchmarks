@@ -166,12 +166,27 @@ def request_with_images_gemini(texts_or_image_paths, client, model_name):
         else:
             raise ValueError("Unsupported image type in request_with_images_gemini")
 
+    # Create response schema with enum for answer options
+    response_schema = types.Schema(
+        type=types.Type.OBJECT,
+        properties={
+            "answer": types.Schema(
+                type=types.Type.STRING,
+                enum=["Answer: A", "Answer: B", "Answer: C", "Answer: D"],
+                description="The final answer in the format 'Answer: <letter>'"
+            )
+        },
+        required=["answer"]
+    )
+
     response = client.models.generate_content(
         model=model_name,
         contents=contents,
         config=types.GenerateContentConfig(
             thinking_config=types.ThinkingConfig(thinking_budget=THINKING_BUDGET) if THINKING_BUDGET > 0 else None,
             system_instruction="End your response with 'Answer: <letter>'",
+            response_mime_type="application/json",
+            response_schema=response_schema,
             candidate_count=1,
             temperature=1.0,
         ),
@@ -185,8 +200,14 @@ def request_with_images_gemini(texts_or_image_paths, client, model_name):
             getattr(usage, "thoughts_token_count", 0)
         )
 
+    # Parse JSON response and extract the answer field
+    try:
+        response_json = json.loads(response.text)
+        answer = response_json.get("answer", "").strip()
+        return answer if answer else response.text.strip()
+    except json.JSONDecodeError:
+        return response.text.strip()
 
-    return response.text
 
 def process_prompt(data, model):
     if SETTING in ['standard (10 options)', 'standard (4 options)']:
@@ -351,9 +372,21 @@ def create_batch_requests_file(dataset, model_name):
                 "parts": parts
             }]
             
-            # Create generation config
+            # Create generation config with enum response schema
             generation_config = {
                 "temperature": 1.0,
+                "response_mime_type": "application/json",
+                "response_schema": {
+                    "type": "OBJECT",
+                    "properties": {
+                        "answer": {
+                            "type": "STRING",
+                            "enum": ["Answer: A", "Answer: B", "Answer: C", "Answer: D"],
+                            "description": "The final answer in the format 'Answer: <letter>'"
+                        }
+                    },
+                    "required": ["answer"]
+                }
             }
             
             # Add thinking config if enabled
@@ -368,7 +401,8 @@ def create_batch_requests_file(dataset, model_name):
                 "request": {
                     "contents": contents,
                     "generation_config": generation_config,
-                    "system_instruction": {"parts": [{"text": "End your response with 'Answer: <letter>'"}]}
+                    "system_instruction": {"parts": [{"text": "Only respond with one of: 'Answer: A', 'Answer: B', 'Answer: C', or 'Answer: D'"}]}
+
                 }
             }
             
@@ -389,7 +423,7 @@ def submit_batch_job(client, batch_file_path, model_name):
             with open(cache_file, 'r') as f:
                 cache_data = json.load(f)
                 uploaded_file_name = cache_data.get('uploaded_file_name')
-                print(f"[✓] Found cached upload: {uploaded_file_name}")
+                print(f"Found cached upload: {uploaded_file_name}")
         except:
             pass
     
@@ -530,6 +564,13 @@ def process_batch_results(client, completed_batch_job, dataset):
                             else:
                                 response_text = str(response_data)
                             
+                            # Parse JSON response to extract answer field
+                            try:
+                                response_json = json.loads(response_text)
+                                response_text = response_json.get("answer", response_text)
+                            except json.JSONDecodeError:
+                                pass
+                            
                             # Extract usage statistics
                             if 'usageMetadata' in response_data:
                                 usage = response_data['usageMetadata']
@@ -567,6 +608,12 @@ def process_batch_results(client, completed_batch_job, dataset):
                 
                 if hasattr(inline_response, 'response') and inline_response.response:
                     response_text = inline_response.response.text if hasattr(inline_response.response, 'text') else str(inline_response.response)
+                    # Parse JSON response to extract answer field
+                    try:
+                        response_json = json.loads(response_text)
+                        response_text = response_json.get("answer", response_text)
+                    except json.JSONDecodeError:
+                        pass
                     results.append((response_text, data))
                 elif hasattr(inline_response, 'error'):
                     results.append(({"error": str(inline_response.error)}, data))

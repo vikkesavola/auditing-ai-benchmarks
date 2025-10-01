@@ -179,17 +179,54 @@ def create_batch_request(custom_id, prompt, images=None, model="gpt-5"):
                 "max_output_tokens": MAX_OUTPUT_TOKENS if if_max_output_tokens else None,
                 "temperature": 1.0,
                 "truncation": TRUNCATION,
+                "text": {
+                    "format": {
+                        "type": "json_schema",
+                        "name": "answer_schema",
+                        "schema": {
+                            "type": "object",
+                            "properties": {
+                                "answer": {
+                                    "type": "string",
+                                    "enum": ["Answer: A", "Answer: B", "Answer: C", "Answer: D"],
+                                    "description": "The final answer in the format 'Answer: <letter>'"
+                                }
+                            },
+                            "required": ["answer"],
+                            "additionalProperties": False
+                        },
+                        "strict": True
+                    }
+                }
             }
             url = "/v1/responses"
         else:
             # For GPT models, use chat completions format
             body = {
                 "model": model,
-                "messages": [
-                    {"role": "system", "content": "You are a helpful assistant."},
-                    {"role": "user", "content": content}
-                ],
-                "max_completion_tokens": MAX_OUTPUT_TOKENS if if_max_output_tokens else None
+                "messages": messages,
+                "max_completion_tokens": MAX_OUTPUT_TOKENS if if_max_output_tokens else None,
+                "temperature": 1.0,
+                #"truncation": TRUNCATION,
+                "response_format": {
+                    "type": "json_schema",
+                    "json_schema": {
+                        "name": "answer_schema",
+                        "schema": {
+                            "type": "object",
+                            "properties": {
+                                "answer": {
+                                    "type": "string",
+                                    "enum": ["Answer: A", "Answer: B", "Answer: C", "Answer: D"],
+                                    "description": "The final answer in the format 'Answer: <letter>'"
+                                }
+                            },
+                            "required": ["answer"],
+                            "additionalProperties": False
+                        },
+                        "strict": True
+                    }
+                }
             }
             url = "/v1/chat/completions"
     else:
@@ -389,16 +426,22 @@ def process_batch_results(batch_results, dataset):
                         total_input_tokens += response_data['usage'].get('input_tokens', 0)
                         total_output_tokens += response_data['usage'].get('output_tokens', 0)
             else:
-                # For GPT models using chat completions (including GPT-5)
+                # For GPT models using chat completions
                 if 'choices' in response_data and len(response_data['choices']) > 0:
-                    response_content = response_data['choices'][0]['message']['content']
+                    raw_text = response_data['choices'][0]['message']['content']
+                    try:
+                        parsed = json.loads(raw_text)
+                        response_content = parsed.get("answer", "").strip()
+                    except (json.JSONDecodeError, TypeError, AttributeError):
+                        # Fallback if schema not enforced
+                        response_content = raw_text.strip() if isinstance(raw_text, str) else str(raw_text)
                 else:
                     response_content = str(response_data)
                     
                 if 'usage' in response_data:
-                    # Try newer token field names first (GPT-5), then fall back to older names
                     total_input_tokens += response_data['usage'].get('input_tokens', response_data['usage'].get('prompt_tokens', 0))
                     total_output_tokens += response_data['usage'].get('output_tokens', response_data['usage'].get('completion_tokens', 0))
+
             
             response = response_content
         
