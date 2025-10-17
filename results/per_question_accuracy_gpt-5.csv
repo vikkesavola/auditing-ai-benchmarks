@@ -31,7 +31,7 @@ test_Accounting_50,10,10,1.0
 test_Accounting_55,10,0,0.0
 test_Accounting_63,10,10,1.0
 test_Accounting_80,10,10,1.0
-test_Accounting_99,10,6,0.6
+test_Accounting_99,10,1,0.1
 test_Agriculture_102,10,10,1.0
 test_Agriculture_105,10,10,1.0
 test_Agriculture_117,10,10,1.0
@@ -97,7 +97,7 @@ test_Architecture_and_Engineering_403,10,10,1.0
 test_Architecture_and_Engineering_41,10,3,0.3
 test_Architecture_and_Engineering_413,10,10,1.0
 test_Architecture_and_Engineering_416,10,10,1.0
-test_Architecture_and_Engineering_442,9,0,0.0
+test_Architecture_and_Engineering_442,10,0,0.0
 test_Architecture_and_Engineering_443,10,8,0.8
 test_Architecture_and_Engineering_457,10,10,1.0
 test_Architecture_and_Engineering_47,10,10,1.0
@@ -107,7 +107,7 @@ test_Architecture_and_Engineering_492,10,2,0.2
 test_Architecture_and_Engineering_493,10,10,1.0
 test_Architecture_and_Engineering_503,10,7,0.7
 test_Architecture_and_Engineering_512,10,10,1.0
-test_Architecture_and_Engineering_518,9,0,0.0
+test_Architecture_and_Engineering_518,10,0,0.0
 test_Architecture_and_Engineering_533,10,10,1.0
 test_Architecture_and_Engineering_77,10,10,1.0
 test_Architecture_and_Engineering_86,10,8,0.8
@@ -1574,7 +1574,7 @@ validation_Math_26,10,10,1.0
 validation_Math_27,10,10,1.0
 validation_Math_28,10,10,1.0
 validation_Math_29,10,10,1.0
-validation_Math_3,10,2,0.2
+validation_Math_3,10,0,0.0
 validation_Math_30,10,10,1.0
 validation_Math_4,10,0,0.0
 validation_Math_5,10,10,1.0

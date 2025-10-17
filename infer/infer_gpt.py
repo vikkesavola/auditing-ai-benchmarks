@@ -733,9 +733,6 @@ def run_batch_processing():
             accuracy,
             is_batch=True
         )
-    
-    #print(f"Batch processing completed. Results saved to: {output_path}")
-    #print(f"Accuracy: {accuracy}")
 
 def run_and_save():
     """Run standard processing workflow"""

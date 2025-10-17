@@ -293,7 +293,7 @@ def parse_multi_choice_response(response, all_choices, index2ans):
                 index_ans = False
 
     if len(candidates) == 0:
-        pred_index = random.choice(all_choices)
+        return 'UNPARSEABLE'
     elif len(candidates) > 1:
         start_indexes = []
         if index_ans:

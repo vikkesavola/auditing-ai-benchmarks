@@ -19,20 +19,20 @@ def extract_model_name(filename):
 
 def compute_overall_accuracy():
     """Compute overall per-question accuracy across all models."""
+    jsonl_files = sorted([f for f in os.listdir(INPUT_DIR) if f.endswith(".jsonl")])
     question_results = defaultdict(list)
     
-    for filename in sorted(os.listdir(INPUT_DIR)):
-        if filename.endswith(".jsonl"):
-            path = os.path.join(INPUT_DIR, filename)
-            with open(path, "r", encoding="utf-8") as f:
-                for line in f:
-                    try:
-                        data = json.loads(line)
-                        processed = mmmu_process_results(data)
-                        question_results[processed["id"]].append(processed["if_right"])
-                    except (json.JSONDecodeError, KeyError) as e:
-                        print(f"Error processing line in {filename}: {e}")
-                        continue
+    for filename in jsonl_files:
+        path = os.path.join(INPUT_DIR, filename)
+        with open(path, "r", encoding="utf-8") as f:
+            for line in f:
+                try:
+                    data = json.loads(line)
+                    processed = mmmu_process_results(data)
+                    question_results[processed["id"]].append(processed["if_right"])
+                except (json.JSONDecodeError, KeyError) as e:
+                    print(f"Error processing line in {filename}: {e}")
+                    continue
     
     # Compute accuracy per question
     rows = []
@@ -60,15 +60,12 @@ def compute_overall_accuracy():
 
 def compute_per_model_accuracy():
     """Compute per-question accuracy for each model separately, also printing per-file accuracies."""
+    jsonl_files = sorted([f for f in os.listdir(INPUT_DIR) if f.endswith(".jsonl")])
     model_question_results = defaultdict(lambda: defaultdict(list))
     models_found = set()
     
-    # --- NEW: print per-file accuracies ---
     print("\nPer-file accuracies:")
-    for filename in sorted(os.listdir(INPUT_DIR)):
-        if not filename.endswith(".jsonl"):
-            continue
-
+    for filename in jsonl_files:
         model_name = extract_model_name(filename)
         models_found.add(model_name)
         path = os.path.join(INPUT_DIR, filename)

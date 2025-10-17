@@ -62,7 +62,7 @@ test_Agriculture_269,10,0,0.0
 test_Agriculture_270,10,0,0.0
 test_Agriculture_271,10,10,1.0
 test_Agriculture_278,10,4,0.4
-test_Agriculture_282,10,3,0.3
+test_Agriculture_282,10,0,0.0
 test_Agriculture_37,10,8,0.8
 test_Agriculture_39,10,10,1.0
 test_Agriculture_4,10,0,0.0
@@ -110,7 +110,7 @@ test_Architecture_and_Engineering_512,10,2,0.2
 test_Architecture_and_Engineering_518,10,0,0.0
 test_Architecture_and_Engineering_533,10,0,0.0
 test_Architecture_and_Engineering_77,10,10,1.0
-test_Architecture_and_Engineering_86,10,7,0.7
+test_Architecture_and_Engineering_86,10,6,0.6
 test_Art_107,10,10,1.0
 test_Art_111,10,10,1.0
 test_Art_113,10,0,0.0
@@ -240,7 +240,7 @@ test_Biology_302,10,10,1.0
 test_Biology_307,10,8,0.8
 test_Biology_310,10,10,1.0
 test_Biology_316,10,10,1.0
-test_Biology_318,10,4,0.4
+test_Biology_318,10,0,0.0
 test_Biology_321,10,6,0.6
 test_Biology_328,10,0,0.0
 test_Biology_33,10,10,1.0
@@ -573,14 +573,14 @@ test_Energy_and_Power_28,10,10,1.0
 test_Energy_and_Power_302,10,10,1.0
 test_Energy_and_Power_312,10,10,1.0
 test_Energy_and_Power_33,10,1,0.1
-test_Energy_and_Power_349,10,8,0.8
+test_Energy_and_Power_349,10,6,0.6
 test_Energy_and_Power_352,10,10,1.0
 test_Energy_and_Power_371,10,10,1.0
 test_Energy_and_Power_375,10,5,0.5
 test_Energy_and_Power_378,10,10,1.0
 test_Energy_and_Power_384,10,6,0.6
 test_Energy_and_Power_39,10,7,0.7
-test_Energy_and_Power_414,10,3,0.3
+test_Energy_and_Power_414,10,2,0.2
 test_Energy_and_Power_423,10,8,0.8
 test_Energy_and_Power_54,10,10,1.0
 test_Energy_and_Power_68,10,10,1.0
@@ -1235,7 +1235,7 @@ validation_Art_30,10,10,1.0
 validation_Art_4,10,8,0.8
 validation_Art_5,10,10,1.0
 validation_Art_6,10,10,1.0
-validation_Art_7,10,3,0.3
+validation_Art_7,10,1,0.1
 validation_Art_Theory_10,10,10,1.0
 validation_Art_Theory_12,10,10,1.0
 validation_Art_Theory_14,10,10,1.0
@@ -1437,7 +1437,7 @@ validation_Energy_and_Power_4,10,0,0.0
 validation_Energy_and_Power_5,10,10,1.0
 validation_Energy_and_Power_6,10,0,0.0
 validation_Energy_and_Power_7,10,10,1.0
-validation_Energy_and_Power_8,10,2,0.2
+validation_Energy_and_Power_8,10,1,0.1
 validation_Energy_and_Power_9,10,10,1.0
 validation_Finance_1,10,10,1.0
 validation_Finance_12,10,10,1.0
