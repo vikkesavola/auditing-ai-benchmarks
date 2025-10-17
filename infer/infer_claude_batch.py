@@ -1,5 +1,5 @@
 # Usage: python infer/infer_claude_batch.py [MODEL] [MODE] [SETTING] [--batch] [--run-id <number>]
-# Example: python infer/infer_claude_batch.py claude-sonnet-4-5-20250929 cot "standard (4 options)" --batch --run-id 0 --batch-size 10
+# Example: python infer/infer_claude_batch.py claude-sonnet-4-5-20250929 cot "standard (4 options)" --batch --run-id 0 --start-at 0 --batch-size 10
 
 MAX_TOKENS = 4096
 if_thinking = "enabled"
@@ -24,6 +24,7 @@ from concurrent.futures import ThreadPoolExecutor
 from datasets import load_dataset
 import time
 import uuid
+from dotenv import dotenv_values
 
 # Import from evaluate.py to compute accuracy
 sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -56,9 +57,8 @@ parser.add_argument('mode', nargs='?', default='cot', help='Mode (default: cot)'
 parser.add_argument('setting', nargs='?', default='standard (4 options)', help='Setting (default: standard (4 options))')
 parser.add_argument('--batch', action='store_true', help='Use batch processing')
 parser.add_argument('--run-id', type=int, default=0, help='Run ID number for repeated trials')
+parser.add_argument('--start-at', type=int, default=0, help='Index to start batch from')
 parser.add_argument('--batch-size', type=int, default=0, help='Number of questions selected')
-
-
 
 args = parser.parse_args()
 MODEL = args.model
@@ -66,6 +66,7 @@ MODE = args.mode
 SETTING = args.setting
 USE_BATCH = args.batch
 RUN_ID = args.run_id
+START_AT = args.start_at
 BATCH_SIZE = args.batch_size
 
 # Legacy command line support
@@ -75,8 +76,8 @@ if len(sys.argv) >= 4 and not any(arg.startswith('--') for arg in sys.argv[1:4])
     SETTING = sys.argv[3]
     print(f"Using legacy command line format. Consider using: python {sys.argv[0]} {MODEL} {MODE} \"{SETTING}\" --batch")
 
-load_dotenv()
-API_KEY = os.getenv("ANTHROPIC_API_KEY")
+config = dotenv_values(".env")
+API_KEY = config.get("ANTHROPIC_API_KEY")
 NUM = 1730
 WORKERS = 10
 
@@ -644,7 +645,7 @@ def compute_accuracy_from_outputs(results):
 def run_batch_processing():
     """Run batch processing workflow"""
     dataset = load_dataset('MMMU/MMMU_Pro', SETTING, split='test')
-    dataset = dataset.select(range(BATCH_SIZE)) if BATCH_SIZE > 0 else dataset
+    dataset = dataset.select(range(START_AT, START_AT + BATCH_SIZE)) if BATCH_SIZE > 0 else dataset
     
     print(f"Running batch processing for {len(dataset)} questions...")
     
@@ -744,7 +745,7 @@ def run_individual_processing():
                 outfile.write('\n')
     
     dataset = load_dataset('MMMU/MMMU_Pro', SETTING, split='test')
-    dataset = dataset.select(range(BATCH_SIZE)) if BATCH_SIZE > 0 else dataset
+    dataset = dataset.select(range(START_AT, START_AT + BATCH_SIZE)) if BATCH_SIZE > 0 else dataset
     model_components = load_model(model_name='Claude', base_url="", api_key=API_KEY, model=MODEL)
     
     def process_and_save_part(part_data, part_name, model_components):

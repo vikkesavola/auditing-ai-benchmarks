@@ -1,5 +1,5 @@
 # Usage: python infer/infer_gpt.py [MODEL] [MODE] [SETTING] [--batch] [--run-id <number>] [--batch-size <number>]
-# Example: python infer/infer_gpt.py gpt-5 cot "standard (4 options)" --batch --run-id 0 --batch-size 0
+# Example: python infer/infer_gpt.py gpt-5 cot "standard (4 options)" --batch --run-id 0 --start-at 0 --batch-size 0
 
 REASONING_EFFORT = "low"  # can be "low", "medium", or "high" for reasoning models
 if_max_output_tokens = False # whether to use max output tokens
@@ -9,7 +9,7 @@ calculate_cost = True # whether to calculate cost based on token usage; prints c
 TRUNCATION = "auto"  # or "disabled"; whether to truncate the input text to fit within the model's context window. Disabling causes errors for complex tasks.
 
 # Batch processing settings
-BATCH_POLL_INTERVAL = 30  # seconds between batch status checks
+BATCH_POLL_INTERVAL = 300  # seconds between batch status checks
 BATCH_TIMEOUT = 24 * 60 * 60  # 24 hours timeout for batch completion
 
 import re
@@ -31,6 +31,7 @@ import requests
 from concurrent.futures import ThreadPoolExecutor
 from datasets import load_dataset
 from io import BytesIO
+from dotenv import dotenv_values
 
 sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from evaluate import mmmu_process_results, mmmu_aggregate_results
@@ -55,6 +56,7 @@ parser.add_argument('mode', nargs='?', default='cot', help='Mode (default: cot)'
 parser.add_argument('setting', nargs='?', default='standard (4 options)', help='Setting (default: standard (4 options))')
 parser.add_argument('--batch', action='store_true', help='Use batch processing')
 parser.add_argument('--run-id', type=int, default=0, help='Run ID number for repeated trials')
+parser.add_argument('--start-at', type=int, default=0, help='Index to start batch from')
 parser.add_argument('--batch-size', type=int, default=0, help='Number of questions selected')
 
 
@@ -64,10 +66,11 @@ MODE = args.mode
 SETTING = args.setting
 USE_BATCH = args.batch
 RUN_ID = args.run_id
+START_AT = args.start_at
 BATCH_SIZE = args.batch_size
 
-load_dotenv()
-API_KEY = os.getenv("OPENAI_API_KEY")
+config = dotenv_values(".env")
+API_KEY = config.get("OPENAI_API_KEY")
 WORKERS = 10
 NUM = 1730
 
@@ -257,23 +260,15 @@ def create_batch_request(custom_id, prompt, images=None, model="gpt-5"):
         "body": body
     }
 
-# Create or reuse a JSONL file for batch processing; reusing increases the chances of token caching
 def create_batch_file(dataset, model_components):
+    """Always create a fresh batch file (no reuse)."""
     os.makedirs("./batch_inputs", exist_ok=True)
-    batch_file_path = f"./batch_inputs/{MODEL}_{SETTING}_{MODE}_batch.jsonl"
+    batch_file_path = f"./batch_inputs/{MODEL}_{SETTING}_{MODE}_start{START_AT}_run{RUN_ID}_pid{os.getpid()}.jsonl"
 
-    # Check if file exists and has correct number of questions
+
     if os.path.exists(batch_file_path):
-        with open(batch_file_path, 'r', encoding='utf-8') as f:
-            line_count = sum(1 for _ in f)
-        if line_count == len(dataset):
-            print(f"Reusing existing batch file with {line_count} prompts: {batch_file_path}")
-            return batch_file_path
-        else:
-            print(f"Found batch file with {line_count} prompts, expected {len(dataset)} — deleting and recreating.")
-            os.remove(batch_file_path)
+        os.remove(batch_file_path)
 
-    print(f"[+] Creating new batch file: {batch_file_path}")
     batch_requests = []
 
     for idx, data in enumerate(dataset):
@@ -678,7 +673,7 @@ def compute_accuracy_from_outputs(results):
 def run_batch_processing():
     """Run batch processing workflow"""
     dataset = load_dataset('MMMU/MMMU_Pro', SETTING, split='test')
-    dataset = dataset.select(range(BATCH_SIZE)) if BATCH_SIZE > 0 else dataset
+    dataset = dataset.select(range(START_AT, START_AT + BATCH_SIZE)) if BATCH_SIZE > 0 else dataset
     model_components = load_model(model_name='gpt-5', base_url="https://api.openai.com/v1", api_key=API_KEY, model=MODEL)
     
     print(f"Running batch processing for {len(dataset)} questions...")
@@ -754,7 +749,7 @@ def run_and_save():
                 outfile.write('\n')
     
     dataset = load_dataset('MMMU/MMMU_Pro', SETTING, split='test')
-    dataset = dataset.select(range(BATCH_SIZE)) if BATCH_SIZE > 0 else dataset # select only the first `batch_size` questions for testing
+    dataset = dataset.select(range(START_AT, START_AT + BATCH_SIZE)) if BATCH_SIZE > 0 else dataset # select only the first `batch_size` questions for testing
     model_components = load_model(model_name='gpt-5', base_url="https://api.openai.com/v1", api_key=API_KEY, model=MODEL)
     
     def process_and_save_part(part_data, part_name, model_components):

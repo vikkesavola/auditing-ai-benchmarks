@@ -59,28 +59,40 @@ def compute_overall_accuracy():
         print("No data found to process")
 
 def compute_per_model_accuracy():
-    """Compute per-question accuracy for each model separately."""
-    # Dictionary to store results per model and question
+    """Compute per-question accuracy for each model separately, also printing per-file accuracies."""
     model_question_results = defaultdict(lambda: defaultdict(list))
     models_found = set()
     
+    # --- NEW: print per-file accuracies ---
+    print("\nPer-file accuracies:")
     for filename in sorted(os.listdir(INPUT_DIR)):
-        if filename.endswith(".jsonl"):
-            model_name = extract_model_name(filename)
-            models_found.add(model_name)
-            path = os.path.join(INPUT_DIR, filename)
-            
-            with open(path, "r", encoding="utf-8") as f:
-                for line in f:
-                    try:
-                        data = json.loads(line)
-                        processed = mmmu_process_results(data)
-                        model_question_results[model_name][processed["id"]].append(processed["if_right"])
-                    except (json.JSONDecodeError, KeyError) as e:
-                        print(f"Error processing line in {filename}: {e}")
-                        continue
-    
-    # Process each model's results
+        if not filename.endswith(".jsonl"):
+            continue
+
+        model_name = extract_model_name(filename)
+        models_found.add(model_name)
+        path = os.path.join(INPUT_DIR, filename)
+
+        file_results = []
+        with open(path, "r", encoding="utf-8") as f:
+            for line in f:
+                try:
+                    data = json.loads(line)
+                    processed = mmmu_process_results(data)
+                    model_question_results[model_name][processed["id"]].append(processed["if_right"])
+                    file_results.append(processed["if_right"])
+                except (json.JSONDecodeError, KeyError) as e:
+                    print(f"Error processing line in {filename}: {e}")
+                    continue
+
+        if file_results:
+            file_acc = sum(file_results) / len(file_results)
+            print(f"  {filename:<40} | {len(file_results):4d} items | avg acc = {file_acc:.3f}")
+        else:
+            print(f"  {filename:<40} | no valid items")
+
+    # --- Then compute per-model combined accuracies as before ---
+    print("\nPer-model combined accuracies:")
     for model_name in sorted(models_found):
         rows = []
         question_results = model_question_results[model_name]
@@ -97,9 +109,7 @@ def compute_per_model_accuracy():
                     "accuracy": round(acc, 3)
                 })
         
-        # Write to model-specific CSV
         if rows:
-            # Clean model name for filename (replace problematic characters)
             safe_model_name = model_name.replace("/", "-").replace("\\", "-").replace(":", "-")
             output_path = os.path.join(OUTPUT_DIR, f"per_question_accuracy_{safe_model_name}.csv")
             df = pd.DataFrame(rows)
@@ -112,15 +122,12 @@ def compute_per_model_accuracy():
 
 def main():
     """Main function to run the accuracy computation."""
-    # Create output directory if it doesn't exist
     os.makedirs(OUTPUT_DIR, exist_ok=True)
     
-    # Check if input directory exists
     if not os.path.exists(INPUT_DIR):
         print(f"Error: Input directory '{INPUT_DIR}' does not exist")
         return
     
-    # Check if there are jsonl files
     jsonl_files = [f for f in os.listdir(INPUT_DIR) if f.endswith(".jsonl")]
     if not jsonl_files:
         print(f"Error: No .jsonl files found in '{INPUT_DIR}'")
@@ -136,18 +143,13 @@ def main():
         compute_overall_accuracy()
 
 if __name__ == "__main__":
-    # Optional: Add command line argument to control PER_MODEL flag
     parser = argparse.ArgumentParser(description='Compute per-question accuracy from MMMU results')
-    parser.add_argument('--per-model', action='store_true', 
-                        help='Compute per-model accuracy instead of overall')
-    parser.add_argument('--input-dir', type=str, default='./output',
-                        help='Input directory containing jsonl files')
-    parser.add_argument('--output-dir', type=str, default='./results',
-                        help='Output directory for CSV files')
+    parser.add_argument('--per-model', action='store_true', help='Compute per-model accuracy instead of overall')
+    parser.add_argument('--input-dir', type=str, default='./output', help='Input directory containing jsonl files')
+    parser.add_argument('--output-dir', type=str, default='./results', help='Output directory for CSV files')
     
     args = parser.parse_args()
     
-    # Override defaults if command line arguments provided
     if args.input_dir:
         INPUT_DIR = args.input_dir
     if args.output_dir:

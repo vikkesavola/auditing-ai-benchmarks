@@ -19,7 +19,7 @@ cat("Reading per-model accuracy files...\n")
 
 gpt_data <- read_csv(file.path(RESULTS_DIR, "per_question_accuracy_gpt-5.csv"))
 gemini_data <- read_csv(file.path(RESULTS_DIR, "per_question_accuracy_gemini-2.5-flash.csv"))
-claude_data <- read_csv(file.path(RESULTS_DIR, "per_question_accuracy_claude-sonnet-4-20250514.csv"))
+claude_data <- read_csv(file.path(RESULTS_DIR, "per_question_accuracy_claude-sonnet-4-5-20250929.csv"))
 
 # Rename columns to include model name
 gpt_data <- gpt_data %>%
