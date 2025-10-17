@@ -11,8 +11,8 @@ OUTPUT_FILE <- "./results/merged_question_analysis.csv"
 FILTERED_OUTPUT <- "./results/filtered_questions.csv"
 
 # Accuracy thresholds for filtering
-MIN_ACCURACY <- 0.50  # 50%
-MAX_ACCURACY <- 0.70  # 70%
+MIN_ACCURACY <- 0.20  # 50%
+MAX_ACCURACY <- 0.90  # 70%
 
 # Read the three model files
 cat("Reading per-model accuracy files...\n")
@@ -115,12 +115,23 @@ write_csv(merged_data, OUTPUT_FILE)
 cat(sprintf("Saved merged data to: %s\n", OUTPUT_FILE))
 
 # Filter questions by accuracy threshold
-cat("\nFiltering questions by difficulty...\n")
+cat("\nFiltering questions by difficulty (All Models in Range)...\n")
 filtered_data <- merged_data %>%
   filter(
-    !is.na(overall_accuracy),
-    overall_accuracy >= MIN_ACCURACY,
-    overall_accuracy <= MAX_ACCURACY
+    # Must have data from all 3 models to apply this strict per-model filter
+    num_models == 3,
+    
+    # Check if GPT accuracy is within the bounds
+    gpt_accuracy >= MIN_ACCURACY,
+    gpt_accuracy <= MAX_ACCURACY,
+    
+    # Check if Gemini accuracy is within the bounds
+    gemini_accuracy >= MIN_ACCURACY,
+    gemini_accuracy <= MAX_ACCURACY,
+    
+    # Check if Claude accuracy is within the bounds
+    claude_accuracy >= MIN_ACCURACY,
+    claude_accuracy <= MAX_ACCURACY
   ) %>%
   arrange(overall_accuracy)
 
@@ -133,7 +144,7 @@ cat("\n=== SUMMARY STATISTICS ===\n")
 cat(sprintf("Total questions: %d\n", nrow(merged_data)))
 cat(sprintf("Questions with data from all 3 models: %d\n", 
             sum(merged_data$num_models == 3, na.rm = TRUE)))
-cat(sprintf("Questions in target range (%.0f%%-%.0f%%): %d\n", 
+cat(sprintf("Questions in target range (%.0f%%-%.0f%%) for ALL models: %d\n", 
             MIN_ACCURACY * 100, MAX_ACCURACY * 100, nrow(filtered_data)))
 
 cat("\nOverall accuracy distribution:\n")
