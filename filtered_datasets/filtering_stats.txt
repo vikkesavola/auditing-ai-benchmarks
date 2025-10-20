@@ -1,0 +1,15 @@
+Dataset: MMMU-Pro - standard (4 options)
+Target option count: 4
+Original size: 1730
+Filtered size: 528
+Removed: 1202
+
+Option count distribution:
+  2 options: 55 questions
+  3 options: 246 questions
+  4 options: 1202 questions
+  5 options: 205 questions
+  6 options: 13 questions
+  7 options: 4 questions
+  8 options: 2 questions
+  9 options: 3 questions

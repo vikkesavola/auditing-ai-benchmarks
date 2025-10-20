@@ -1,3 +1,5 @@
+(not up to date)
+
 # Inference scripts:
 - Usage: python infer/[SCRIPT].py [MODEL] [MODE] [SETTING]
 - two modes: chain of thought ('cot') and 'direct'

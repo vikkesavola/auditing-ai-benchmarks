@@ -11,8 +11,8 @@ OUTPUT_FILE <- "./results/merged_question_analysis.csv"
 FILTERED_OUTPUT <- "./results/filtered_questions.csv"
 
 # Accuracy thresholds for filtering
-MIN_ACCURACY <- 0.20  # 50%
-MAX_ACCURACY <- 0.90  # 70%
+MIN_ACCURACY <- 0.00  # 50%
+MAX_ACCURACY <- 0.50  # 70%
 
 # Read the three model files
 cat("Reading per-model accuracy files...\n")
