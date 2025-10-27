@@ -1,6 +1,5 @@
 # Usage: python view_mmmu_questions.py [--ids-file <path>] [--setting <n>] [--start-idx <n>]
-# Example: python view_mmmu_questions.py --ids-file filtered_questions_all_models_0-50_clean.csv
-# Example: python view_mmmu_questions.py --ids-file ./filtered_datasets/indices_to_remove_standard_4_options.txt
+# Example: python view_mmmu_questions.py --ids-file .\results\filtered_questions_all_models_0-50_clean.csv
 
 import os
 import argparse
