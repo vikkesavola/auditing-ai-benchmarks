@@ -1,5 +1,6 @@
 # Usage: python filter_mmmu_questions.py [SETTING] [--output-dir <path>]
 # Example: python filter_mmmu_questions.py "standard (4 options)" --output-dir ./filtered_datasets
+# This script filters the MMMU-Pro dataset to only include questions with exactly 4 answer options.
 
 import os
 import json
