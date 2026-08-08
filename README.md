@@ -81,7 +81,7 @@ The pipeline works as a rough check on a benchmark's ground truth.
 4. **Inspect the survivors.** A small viewer shows each surviving item (the
    question, its images, the options, and the answer key) so they can be checked
    by hand. That manual pass is what surfaced the mislabeling and narrowed the
-   141 candidates to the 67 items in [`Item_list.csv`](Item_list.csv).
+   141 candidates to the 67 items in [`item_list.csv`](item_list.csv).
    ([`view_mmmu_questions.py`](view_mmmu_questions.py))
 
 Many of the final 67 items sit at 0 out of 30 correct across all three models.
@@ -101,7 +101,7 @@ Many of the final 67 items sit at 0 out of 30 correct across all three models.
 | [`view_mmmu_questions.py`](view_mmmu_questions.py) | Viewer for inspecting individual items |
 | `output/` | Raw model responses (one `.jsonl` per run) |
 | `results/` | Per-question and merged accuracy tables |
-| [`Item_list.csv`](Item_list.csv) | Final shortlist of hardest items |
+| [`item_list.csv`](item_list.csv) | Final shortlist of hardest items |
 
 ## Running it
 
