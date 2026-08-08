@@ -1,0 +1,20 @@
+# Core: API-based inference + analysis
+openai
+anthropic
+google-genai
+datasets
+pandas
+numpy
+matplotlib
+Pillow
+python-dotenv
+pyyaml
+requests
+tqdm
+
+# Optional: local (self-hosted) model inference
+# Only needed for infer/infer_transformers.py and infer/infer_lmdeploy.py.
+# These are heavy; install separately if you need them.
+# torch
+# transformers
+# lmdeploy

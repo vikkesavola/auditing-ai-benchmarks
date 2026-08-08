@@ -1,5 +1,16 @@
+# Secrets
 .env
 *.log
 *.cache
+
+# Python
 __pycache__/
-.Rproj.user
+*.pyc
+.venv/
+venv/
+
+# R session / project cruft
+.Rproj.user/
+.Rhistory
+.RData
+.Ruserdata
