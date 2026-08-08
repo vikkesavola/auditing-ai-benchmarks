@@ -3,7 +3,7 @@
 # by hand.
 #
 # Usage: python view_mmmu_questions.py [--ids-file <path>] [--setting <name>] [--start-idx <n>]
-# Example: python view_mmmu_questions.py --ids-file ./results/filtered_questions_all_models_0-50_clean.csv
+# Example: python view_mmmu_questions.py --ids-file ./results/filtered_questions_clean.csv
 
 import argparse
 import ast
