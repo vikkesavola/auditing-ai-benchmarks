@@ -19,10 +19,11 @@ def main():
     # Read input CSV (semicolon-delimited)
     with open(args.csv_file, 'r', encoding='utf-8') as f:
         reader = csv.DictReader(f, delimiter=';')
-        rows = [row for row in reader if row['id'] not in ids_to_remove]
+        all_rows = list(reader)
         fieldnames = reader.fieldnames
 
-    print(f"Filtered out {len(ids_to_remove)} rows; remaining: {len(rows)}")
+    rows = [row for row in all_rows if row['id'] not in ids_to_remove]
+    print(f"Filtered out {len(all_rows) - len(rows)} rows; remaining: {len(rows)}")
 
     # Write filtered CSV
     with open(args.output, 'w', encoding='utf-8', newline='') as f:
