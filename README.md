@@ -6,7 +6,7 @@ each model over the benchmark, scores every question, and picks out the items th
 models consistently miss.
 
 The goal was to collect a set of hard items for a study on human-AI
-collaboration. The pipeline did that. The catch was that the items it found were
+collaboration. It turned out that the items it found were
 hard for a reason we had not expected (see [The finding](#the-finding)).
 
 ## Context
@@ -15,7 +15,7 @@ This came out of a summer research assignment at Aalto University on human-AI
 interaction. The larger study was trying to measure how much AI assistance
 helps people on tasks that the models cannot solve on their own. My
 supervisors had set the outline before I joined, and the main decisions were made
-together as a team, based on my recommendations and their expertise.
+together as a team, based on my research and their expertise.
 
 The full project is written up in [the project report](docs/report.pdf),
 including the methods and my role in it.
@@ -31,8 +31,8 @@ I built the pipeline itself. Starting from the MMMU-Pro authors' own code, I wro
 the parts that query the three providers, chose the models, and tuned their
 parameters against accuracy and cost on small subsets of the benchmark.
 
-And I did the item selection. I ran the full benchmark ten times per model, wrote
-the scoring and filtering logic, and then went through the survivors by hand with
+I also did the item selection. I ran the full benchmark ten times per model, wrote
+the scoring and filtering logic, and then went through the rest by hand with
 my supervisor, narrowing them from 141 down to 67. That last manual pass is where
 we found the problem below.
 
@@ -43,15 +43,14 @@ kept the questions where all three scored at or near zero across all 30 attempts
 These were supposed to be the hard items, the ones AI alone could not do, which
 we would then hand to human participants.
 
-When I actually opened those items and worked through them, the reason for the
+When I actually opened those items and looked at them, the reason for the
 low scores became clear. The models were not getting them wrong because the
-questions were hard. They were getting them wrong because the answer key was
-wrong. The ground truths that ship with MMMU-Pro could not be trusted.
+questions were hard. Instead, they were getting them wrong because the answer key was
+wrong. The ground truths that came with MMMU-Pro could not be trusted.
 
-That ended the original plan, since the "hard" set was really a set of mislabeled
-questions, and the study was redirected. It does leave one useful result: when
-three strong, independent models all disagree with the answer key on the same
-item, that turns out to be a cheap and fairly reliable way to flag a bad label.
+That ended the original plan. It does leave one useful result, though: when
+three frontier LLMs all disagree with the answer key on the same
+item, that is a fairly reliable way to find a bad label.
 The pipeline works as a rough check on a benchmark's ground truth.
 
 ## Method
@@ -60,7 +59,7 @@ The pipeline works as a rough check on a benchmark's ground truth.
    answer every item in MMMU-Pro's `standard (4 options)` split (1,730 items)
    with chain-of-thought prompting, for 10 independent runs per model. Runs
    are chunked and parallelized, with batch-API mode for GPT and Claude to cut
-   cost roughly in half. ([`run_all.py`](run_all.py), [`infer/`](infer/),
+   costs. ([`run_all.py`](run_all.py), [`infer/`](infer/),
    [`prompts.yaml`](prompts.yaml))
 
 2. **Score per question.** Model outputs are parsed into a single multiple-choice
@@ -84,11 +83,11 @@ The pipeline works as a rough check on a benchmark's ground truth.
    141 candidates to the 67 items in [`item_list.csv`](item_list.csv).
    ([`view_mmmu_questions.py`](view_mmmu_questions.py))
 
-Many of the final 67 items sit at 0 out of 30 correct across all three models.
+Many of the final 67 items have 0 out of 30 correct across all three models.
 
 ## Repository layout
 
-| Path | What it is |
+| Path | Purpose |
 |------|------------|
 | [`infer/`](infer/) | Per-provider inference scripts (GPT, Gemini, Claude) plus shared helpers in `common.py` |
 | [`run_all.py`](run_all.py) | Orchestrates chunked, parallel inference runs across models |
@@ -147,10 +146,7 @@ The Python inference scripts (`infer/infer_*.py`) can also be called directly;
 
 The questions come from the MMMU-Pro benchmark
 ([MMMU/MMMU_Pro on Hugging Face](https://huggingface.co/datasets/MMMU/MMMU_Pro)),
-loaded at runtime through the `datasets` library. Any MMMU content that ended up
-in this repository's `output/` files is kept under MMMU's own license and is only
-here to document the runs behind the finding above. If you want to reuse MMMU
-data, follow the dataset's terms, not this repository's license.
+loaded at runtime through the `datasets` library.
 
 ## Acknowledgement
 
